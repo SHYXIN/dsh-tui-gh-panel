@@ -35,7 +35,14 @@
 6. README 含安装、配置、卸载、已知限制。
 7. 明确不做（记入 README）：GitLab（二期）、任何写操作、评论正文渲染、面板内复制。
 
-## 二期备忘
+## 二期备忘（2026-11-28 grilling 后改写）
 
-- GitLab 侧：优先评估 `glab` CLI，其次 REST + PAT；实例地址进配置。
-- `repo:` 过滤输入；compact 行渲染槽（宿主尚未挂载）；`panels.chat.attach` 授权后的 sendToChat。
+- **GitLab / MR：独立新项目 `dsh-tui-gitlab-panel`**（Q2-A 决议）。不并入 gh-panel：安全叙事（gh CLI 单通路）不被 GitLab 的 PAT/实例配置稀释，名实一致，版本节奏独立；框架从本项目**复制改造**，不做共享抽象库（面板接缝 v1alpha1 阶段抽象 = 双倍 breaking 面积）。前置：`winget install glab` + 登录实例（gitlab.com 或自建，待定）。
+- **repo: 过滤输入：已交付 v1.3**（Filter Mode：`f` 进入、实时子串、只过滤收件箱、Esc 清空、重进恢复）。
+- **compact 行渲染槽：等宿主**。docs/plugins.md 明说本阶段 compact 仅校验 descriptor、不挂载渲染——插件侧无解，宿主开放后再评估。
+- **面板内复制链接：等宿主**。侧栏整列 noSelect，「复制能力位」宿主另议。
+- **接缝实验性**：非待办；以 README 兼容矩阵跟随宿主版本冒烟。
+
+## 术语与关系
+
+领域词汇与关系记录见 [GLOSSARY.md](./GLOSSARY.md) 与 [CONTEXT.md](./CONTEXT.md)（Filter Mode / Fold / Repo Picker / Seen Set 等的边界与优先级链）。

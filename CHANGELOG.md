@@ -4,6 +4,10 @@
 
 ### Added
 
+- **Filter Mode** (`f`): live substring filter over the inbox rows (repo +
+  title), `Esc` clears and exits, re-entering restores the last filter word;
+  ↑↓/Enter keep working on the filtered list. Discussions and the repo
+  section are never filtered.
 - Section folding returns with safe addressing: click the section header or
   press `1`-`4` to toggle PR / Issue / Discussions / repo, `a` to collapse
   all / expand all. Folded sections yield their row budget; the layout is
