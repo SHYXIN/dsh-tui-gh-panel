@@ -15,7 +15,7 @@ dsh-TUI 的 GitHub 收件侧栏面板：`Ctrl+B` 打开侧栏后出现「⎇ Git
 
 ## 要求
 
-- dsh-TUI（带侧栏面板接缝的版本，`ctx.tuiPanels`）
+- dsh-TUI（带侧栏面板接缝的版本，`ctx.tuiPanels`）—— [dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI)
 - [gh CLI](https://cli.github.com/) 已安装且已登录（`gh auth status` 可查）
 - 当前工作目录是 git checkout 时才能自动识别「当前仓库」
 
