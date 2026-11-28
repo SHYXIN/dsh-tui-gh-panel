@@ -32,11 +32,8 @@ export declare class GhStore {
     snapshot: Snapshot;
     private listeners;
     private inflight;
-    private stateRepo;
     private config;
     constructor(config: StoreConfig);
-    /** Load persisted preferences before the first refresh (repo resolution). */
-    prime(): Promise<void>;
     setVisible(v: boolean): void;
     subscribe: (listener: () => void) => (() => void);
     getSnapshot: () => Snapshot;
@@ -46,10 +43,6 @@ export declare class GhStore {
     toggleFold(key: keyof FoldState): void;
     collapseAll(): void;
     expandAll(): void;
-    /** Pick the repo section's target; persisted, and `repo:` config outranks it. */
-    selectRepo(name: string | null): void;
-    /** Picker candidates: the account's own repos, most recent push first. */
-    repoCandidates(): Promise<RepoPick[]>;
     /** The section target: config override, then the picked repo, then cwd. */
     private resolveRepo;
     refresh(): Promise<void>;

@@ -304,11 +304,7 @@ export function createPanel(deps: PanelDeps) {
           setFilter({ open: true, text: lastFilterRef.current });
           return;
         }
-        if (event.input === 's' || event.input === 'S') {
-          event.preventDefault();
-          deps.refresh();
-          return;
-        }
+        
         if (key.return) {
           event.preventDefault();
           const row = rowsRef.current[selRef.current];
@@ -597,7 +593,7 @@ export function createPanel(deps: PanelDeps) {
       children.push(line(
         [h(Text, { dimColor: true, wrap: 'truncate-end' }, filter.open
           ? '输入即过滤 · Backspace 删除 · Esc 清空退出 · ↑↓/Enter 照常'
-          : focused ? '1-5 折叠 · a 全收 · f 过滤 · S 选仓 · Enter 打开 · R 更新' : 'Ctrl+B 聚焦后可用键盘 · R 更新')],
+          : focused ? '1-5 折叠 · a 全收 · f 过滤 · Enter 打开 · R 更新' : 'Ctrl+B 聚焦后可用键盘 · R 更新')],
         'footer', { width },
       ));
     }

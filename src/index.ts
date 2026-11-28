@@ -68,6 +68,6 @@ export function apply(ctx: any, config: any): void {
 
   // No polling by design: refresh happens at activation and on `R`. The
   // panel stays a quiet mirror the user drives, per product decision.
-  void store.prime().then(() => store.refresh());
+  void store.refresh();
   logger?.info?.('gh-panel: panel registered (manual refresh mode)');
 }

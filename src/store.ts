@@ -12,10 +12,10 @@
  */
 
 import {
-  fetchRepoList, ghAvailable, classifyError, detectRepo, fetchDiscussions, fetchInbox, fetchRepoCandidates, fetchRepoData, ghLogin, messageOfExport,
+  fetchRepoList, ghAvailable, classifyError, detectRepo, fetchDiscussions, fetchInbox, fetchRepoData, ghLogin, messageOfExport,
   type DiscussionItem, type RepoData, type RepoListRow, type Snapshot,
 } from './gh.js';
-import { loadState, saveState } from './state.js';
+import { saveState } from './state.js';
 
 export interface StoreConfig {
   intervalSec?: unknown;
@@ -57,29 +57,13 @@ export class GhStore {
 
   private listeners = new Set<() => void>();
   private inflight = false;
-  private stateRepo: string | null = null;
   private config: StoreConfig;
 
   constructor(config: StoreConfig) {
     this.config = config ?? {};
   }
 
-  /** Load persisted preferences before the first refresh (repo resolution). */
-  async prime(): Promise<void> {
-    const state = await loadState();
-    this.stateRepo = asRepo(state.repo);
-    if (state.fold && typeof state.fold === 'object') {
-      this.set({
-        fold: {
-          pr: state.fold.pr === true,
-          issue: state.fold.issue === true,
-          disc: state.fold.disc === true,
-          repo: state.fold.repo === true,
-          repos: state.fold.repos === true,
-        },
-      });
-    }
-  }
+
 
   setVisible(v: boolean): void {
     // kept as a no-op for panel-deps compatibility; there is no polling to
@@ -120,21 +104,11 @@ export class GhStore {
     void saveState({ fold });
   }
 
-  /** Pick the repo section's target; persisted, and `repo:` config outranks it. */
-  selectRepo(name: string | null): void {
-    this.stateRepo = name;
-    void saveState({ repo: name });
-    void this.refresh();
-  }
 
-  /** Picker candidates: the account's own repos, most recent push first. */
-  async repoCandidates(): Promise<RepoPick[]> {
-    return fetchRepoCandidates(30);
-  }
 
   /** The section target: config override, then the picked repo, then cwd. */
   private resolveRepo(): string | null {
-    return asRepo(this.config.repo) ?? this.stateRepo ?? detectRepo();
+    return asRepo(this.config.repo) ?? detectRepo();
   }
 
   async refresh(): Promise<void> {
