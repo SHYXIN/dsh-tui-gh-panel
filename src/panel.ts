@@ -131,9 +131,10 @@ export function createPanel(deps: PanelDeps) {
       && discRows.length === 0 && !hasRepoData;
 
     // Repo picker: an in-place mode replacing the whole body. Opened with
-    // `S` (or first-run guidance); Enter persists via store.selectRepo.
+    // `S` (or first-run guidance); typing filters the candidate list live;
+    // Enter persists via store.selectRepo.
     const [picker, setPicker] = React.useState({
-      open: false, rows: [] as RepoPick[], loading: false, error: null as string | null,
+      open: false, rows: [] as RepoPick[], loading: false, error: null as string | null, filter: '',
     });
     const [pickerSel, setPickerSel] = React.useState(0);
     const pickerSelRef = React.useRef(0);
@@ -142,7 +143,7 @@ export function createPanel(deps: PanelDeps) {
     pickerRef.current = picker;
     const openPicker = () => {
       setPickerSel(0);
-      setPicker({ open: true, rows: [], loading: true, error: null });
+      setPicker({ open: true, rows: [], loading: true, error: null, filter: '' });
       store.repoCandidates()
         .then(list => setPicker((p: any) => ({ ...p, rows: list, loading: false })))
         .catch((e: any) => setPicker((p: any) => ({
@@ -325,7 +326,10 @@ export function createPanel(deps: PanelDeps) {
           return;
         }
         if (pickerRef.current.open) {
-          const list = pickerRef.current.rows;
+          // Type-to-filter: keystrokes edit the candidate filter, ↑↓/Enter
+          // work on the filtered list, Esc leaves the current repo untouched.
+          const f = pickerRef.current.filter.trim().toLowerCase();
+          const list = pickerRef.current.rows.filter((r: RepoPick) => r.name.toLowerCase().includes(f));
           if (key.upArrow) {
             event.preventDefault();
             setPickerSel((s: number) => Math.max(0, s - 1));
@@ -341,14 +345,26 @@ export function createPanel(deps: PanelDeps) {
             closePicker();
             return;
           }
+          if (key.backspace) {
+            event.preventDefault();
+            setPicker((p: any) => ({ ...p, filter: p.filter.slice(0, -1) }));
+            setPickerSel(0);
+            return;
+          }
           if (key.return) {
             event.preventDefault();
-            const pick = list[pickerSelRef.current];
+            const pick = list[Math.min(pickerSelRef.current, Math.max(0, list.length - 1))];
             if (pick) {
               store.selectRepo(pick.name);
               closePicker();
             }
             return;
+          }
+          const ch = event.input;
+          if (typeof ch === 'string' && ch.length === 1 && !key.ctrl && !key.meta) {
+            event.preventDefault();
+            setPicker((p: any) => ({ ...p, filter: p.filter + ch }));
+            setPickerSel(0);
           }
           return;
         }
@@ -405,12 +421,13 @@ export function createPanel(deps: PanelDeps) {
     const line = (children: any[], key: string, extra: any = {}) =>
       h(Box, { key, height: 1, flexShrink: 0, overflow: 'hidden', ...extra }, ...children);
 
-    const sectionHead = (defKey: keyof FoldState, folded: boolean, inner: any[]) =>
+    const sectionHead = (defKey: keyof FoldState, folded: boolean, inner: any[], extra: any = {}) =>
       line(inner, `${defKey}-head`, {
         width,
         onClick: () => store.toggleFold(defKey),
         onMouseOver: () => setHover(-1),
         onMouseOut: () => setHover(null),
+        ...extra,
       });
 
     const rowLine = (
@@ -480,13 +497,18 @@ export function createPanel(deps: PanelDeps) {
 
     const children: any[] = [];
 
-    // Picker mode replaces the body entirely.
+    // Picker mode replaces the body entirely. Typing filters the candidates
+    // live; the selection walks the filtered list.
     if (picker.open) {
+      const pf = picker.filter.trim().toLowerCase();
+      const cand = picker.rows.filter((r: RepoPick) => r.name.toLowerCase().includes(pf));
+      const selIdx = Math.min(pickerSel, Math.max(0, cand.length - 1));
       children.push(line([
         h(Text, { color: SEM.brand, bold: true }, '⎇ 选择仓库'),
         picker.loading
           ? h(Text, { color: SEM.loading }, ' 列出中…')
-          : h(Text, { dimColor: true }, ` ${picker.rows.length}`),
+          : h(Text, { color: SEM.filter, bold: true }, ` ⌕ "${picker.filter}${picker.open ? '▏' : ''}"`),
+        h(Text, { dimColor: true }, ` ${cand.length}/${picker.rows.length}`),
       ], 'picker-head', { width }));
       if (picker.error) {
         children.push(line(
@@ -500,9 +522,15 @@ export function createPanel(deps: PanelDeps) {
           'picker-empty', { width },
         ));
       }
-      for (let i = 0; i < picker.rows.length; i++) {
-        const pick = picker.rows[i];
-        const isSel = focused && i === pickerSel;
+      if (!picker.loading && cand.length === 0 && !picker.error && picker.rows.length > 0) {
+        children.push(line(
+          [h(Text, { dimColor: true }, `无匹配 "${picker.filter}" · Backspace 删字`)],
+          'picker-nomatch', { width },
+        ));
+      }
+      for (let i = 0; i < cand.length; i++) {
+        const pick = cand[i];
+        const isSel = focused && i === selIdx;
         const days = relativeDays(pick.pushedAt);
         children.push(line(
           [
@@ -510,10 +538,9 @@ export function createPanel(deps: PanelDeps) {
             h(Text, { color: isSel ? SEM.selected : undefined }, pick.name),
             h(Text, { dimColor: true }, days >= 1 ? `  +${days}d` : ''),
           ],
-          `pick-${i}`, {
+          `pick-${i}-${pick.name}`, {
             width,
             onClick: () => {
-              setPickerSel(i);
               store.selectRepo(pick.name);
               closePicker();
             },
@@ -523,7 +550,7 @@ export function createPanel(deps: PanelDeps) {
       }
       if (showFooter) {
         children.push(line(
-          [h(Text, { dimColor: true, wrap: 'truncate-end' }, '↑↓ 选择 · Enter 确定 · Esc 取消')],
+          [h(Text, { dimColor: true, wrap: 'truncate-end' }, '打字筛选 · ↑↓ 选择 · Enter 确定 · Esc 取消')],
           'picker-footer', { width },
         ));
       }
@@ -655,6 +682,8 @@ export function createPanel(deps: PanelDeps) {
       const last = rd.runs[0];
       const g = runGlyph(last);
       const repoNew = newCountOf(repoPrRows);
+      // The repo header doubles as a link: clicking it opens the repo on
+      // github.com (fold stays on key 4). The ↗ hints the affordance.
       children.push(sectionHead('repo', folded, [
         h(Text, { bold: true }, `${folded ? '▶' : '▼'} ${rd.repo}`),
         h(Text, { color: g.color }, ` ${g.glyph} CI`),
@@ -662,7 +691,10 @@ export function createPanel(deps: PanelDeps) {
         h(Text, { dimColor: true }, ` · PR ${repoPrRows.length}`),
         ...(repoNew > 0 ? [h(Text, { key: 'new', color: SEM.isNew }, ` (+${repoNew})`)] : []),
         ...(folded ? [] : [h(Text, { key: 'range', dimColor: true }, rangeHint(repoPrRows.length, repoWin.from, repoWin.from + showOf.repo, showOf.repo))]),
-      ]));
+        h(Text, { key: 'ext', dimColor: true }, ' ↗'),
+      ], {
+        onClick: () => deps.openUrl(`https://github.com/${rd.repo}`),
+      }));
       if (!folded) {
         if (repoPrRows.length === 0) {
           children.push(line(

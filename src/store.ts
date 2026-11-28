@@ -127,7 +127,7 @@ export class GhStore {
 
   /** Picker candidates: the account's own repos, most recent push first. */
   async repoCandidates(): Promise<RepoPick[]> {
-    return fetchRepoCandidates(10);
+    return fetchRepoCandidates(30);
   }
 
   /** The section target: config override, then the picked repo, then cwd. */
