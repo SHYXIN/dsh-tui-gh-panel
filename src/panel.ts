@@ -392,15 +392,8 @@ export function createPanel(deps: PanelDeps) {
 
     const children: any[] = [];
 
-    // Red alarm — independent row so it reads as ACTION, not metadata.
     const redCount = repoRows.filter(r => r.pr?.check === 'failing').length
       + (snap.repoData && runGlyph(snap.repoData.runs[0]).glyph === '✗' ? 1 : 0);
-    if (redCount > 0) {
-      children.push(line(
-        [h(Text, { color: SEM.checkFail, bold: true }, `✗ ${redCount} 个失败检查 — 按 4 展开当前仓库`)],
-        'red-row', { width },
-      ));
-    }
 
     // Header
     const updated = snap.lastUpdated
@@ -409,6 +402,7 @@ export function createPanel(deps: PanelDeps) {
     children.push(line([
       h(Text, { color: SEM.brand, bold: true }, '⎇ GitHub'),
       h(Text, { dimColor: true }, snap.login ? ` ${snap.login} ·` : ' ·'),
+      ...(redCount > 0 ? [h(Text, { key: 'red', color: SEM.checkFail, bold: true }, ` ✗${redCount}`)] : []),
       snap.loading
         ? h(Text, { color: SEM.loading }, ' 刷新中…')
         : h(Text, { dimColor: true }, updated || ' 按 R 更新'),
