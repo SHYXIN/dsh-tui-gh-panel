@@ -49,14 +49,18 @@ function runGlyph(run: CiRun | undefined): { glyph: string; color?: string } {
   return { glyph: '✗', color: 'red' };
 }
 
-/** Flat selection order: inbox PRs, inbox issues, discussions, repo PRs. */
-function buildRows(snap: Snapshot): SelectableRow[] {
+/** Flat selection order: inbox PRs, inbox issues, discussions, repo PRs.
+ * `filterText` is a live client-side substring filter over the inbox rows
+ * only — Discussions and the repo section are never filtered. */
+function buildRows(snap: Snapshot, filterText: string): SelectableRow[] {
+  const ft = filterText.trim().toLowerCase();
+  const match = (s: string) => ft === '' || s.toLowerCase().includes(ft);
   const rows: SelectableRow[] = [];
   for (const item of snap.inbox) {
-    if (item.kind === 'pr') rows.push({ url: item.url, kind: 'inbox', item });
+    if (item.kind === 'pr' && match(`${item.repo} ${item.title}`)) rows.push({ url: item.url, kind: 'inbox', item });
   }
   for (const item of snap.inbox) {
-    if (item.kind === 'issue') rows.push({ url: item.url, kind: 'inbox', item });
+    if (item.kind === 'issue' && match(`${item.repo} ${item.title}`)) rows.push({ url: item.url, kind: 'inbox', item });
   }
   for (const d of snap.discussions) rows.push({ url: d.url, kind: 'discussion', disc: d });
   if (snap.repoData) {
@@ -99,7 +103,17 @@ export function createPanel(deps: PanelDeps) {
     const snap: Snapshot = React.useSyncExternalStore(
       store.subscribe, store.getSnapshot, store.getSnapshot,
     );
-    const rows: SelectableRow[] = React.useMemo(() => buildRows(snap), [snap]);
+
+    // Filter mode (`f`): keystrokes edit a live substring filter over the
+    // inbox rows. Esc clears and exits; re-entering `f` restores the last
+    // filter word. Enter/↑↓ keep working on the filtered list.
+    const [filter, setFilter] = React.useState({ open: false, text: '' });
+    const lastFilterRef = React.useRef('');
+    const filterRef = React.useRef(filter);
+    filterRef.current = filter;
+    const ftext = filter.text.trim().toLowerCase();
+
+    const rows: SelectableRow[] = React.useMemo(() => buildRows(snap, ftext), [snap, ftext]);
 
     const height = Number(props.height) || 20;
     const width = Number(props.width) || 40;
@@ -205,12 +219,14 @@ export function createPanel(deps: PanelDeps) {
 
     // Header-line accounting decides how many rows can render.
     const showGuide = snap.repo === null && !hasRepoData && !snap.loading;
-    const headerLines = (prInboxRows.length > 0 || allEmpty ? 1 : 0)
+    const filterNoMatch = ftext !== '' && prInboxRows.length === 0 && issueInboxRows.length === 0;
+    const headerLines = (prInboxRows.length > 0 || allEmpty || filterNoMatch ? 1 : 0)
       + (issueInboxRows.length > 0 ? 1 : 0)
       + (discRows.length > 0 ? 1 : 0)
       + (hasRepoData ? 1 : 0)
       + (showGuide ? 1 : 0)
-      + (allEmpty ? 1 : 0);
+      + (allEmpty || filterNoMatch ? 1 : 0)
+      + (ftext !== '' || filter.open ? 1 : 0);
     const listBudget = Math.max(0, capacity - headerLines);
 
     // Equal split of the row budget across unfolded non-empty sections,
@@ -270,6 +286,43 @@ export function createPanel(deps: PanelDeps) {
       if (typeof host.onKey !== 'function') return undefined;
       return host.onKey((event: any) => {
         const key = event.key ?? {};
+        // Filter mode consumes editing keys but keeps ↑↓/Enter working on
+        // the filtered list.
+        if (filterRef.current.open) {
+          if (key.upArrow) {
+            event.preventDefault();
+            setSel((s: number) => Math.max(0, s - 1));
+            return;
+          }
+          if (key.downArrow) {
+            event.preventDefault();
+            setSel((s: number) => Math.min(Math.max(0, rowsRef.current.length - 1), s + 1));
+            return;
+          }
+          if (key.return) {
+            event.preventDefault();
+            const row = rowsRef.current[selRef.current];
+            if (row?.url) deps.openUrl(row.url);
+            return;
+          }
+          if (key.backspace) {
+            event.preventDefault();
+            setFilter((f: any) => ({ ...f, text: f.text.slice(0, -1) }));
+            return;
+          }
+          if (key.escape || event.input === 'escape') {
+            event.preventDefault();
+            lastFilterRef.current = filterRef.current.text;
+            setFilter({ open: false, text: '' });
+            return;
+          }
+          const ch = event.input;
+          if (typeof ch === 'string' && ch.length === 1 && !key.ctrl && !key.meta) {
+            event.preventDefault();
+            setFilter((f: any) => ({ ...f, text: f.text + ch }));
+          }
+          return;
+        }
         if (pickerRef.current.open) {
           const list = pickerRef.current.rows;
           if (key.upArrow) {
@@ -319,6 +372,11 @@ export function createPanel(deps: PanelDeps) {
           const f = store.getSnapshot().fold;
           if (f.pr && f.issue && f.disc && f.repo) store.expandAll();
           else store.collapseAll();
+          return;
+        }
+        if (event.input === 'f' || event.input === 'F') {
+          event.preventDefault();
+          setFilter({ open: true, text: lastFilterRef.current });
           return;
         }
         if (event.input === 's' || event.input === 'S') {
@@ -496,6 +554,14 @@ export function createPanel(deps: PanelDeps) {
         : h(Text, { dimColor: true }, updated || ' 未刷新'),
     ], 'header', { width }));
 
+    // Filter indicator: shows the live filter word and how to leave it.
+    if (ftext !== '' || filter.open) {
+      children.push(line([
+        h(Text, { color: 'cyan', bold: true }, `⌕ "${filter.text}${filter.open ? '▏' : ''}"`),
+        h(Text, { dimColor: true }, filter.open ? ' 输入即过滤 · Esc 清空退出' : '（f 编辑 · Esc 清空）'),
+      ], 'filter-line', { width }));
+    }
+
     // Error
     if (snap.error) {
       children.push(line(
@@ -505,7 +571,7 @@ export function createPanel(deps: PanelDeps) {
     }
 
     // Inbox · PR
-    if (prInboxRows.length > 0 || allEmpty) {
+    if (prInboxRows.length > 0 || allEmpty || filterNoMatch) {
       const folded = fold.pr;
       const prNew = newCountOf(prInboxRows);
       children.push(sectionHead('pr', folded, [
@@ -513,7 +579,12 @@ export function createPanel(deps: PanelDeps) {
         ...(prNew > 0 ? [h(Text, { key: 'new', color: 'cyan' }, ` (+${prNew})`)] : []),
         ...(folded ? [] : [h(Text, { key: 'range', dimColor: true }, rangeHint(prInboxRows.length, prWin.from, prWin.from + showOf.pr, showOf.pr))]),
       ]));
-      if (allEmpty) {
+      if (filterNoMatch) {
+        children.push(line(
+          [h(Text, { dimColor: true, wrap: 'truncate-end' }, `无匹配 "${filter.text}" · Esc 清空`)],
+          'filter-empty', { width },
+        ));
+      } else if (allEmpty) {
         children.push(line(
           [h(Text, { dimColor: true, wrap: 'truncate-end' }, snap.loading ? '…' : '空 — 没有分配/发起/提及/等审的 open PR 或 issue')],
           'inbox-empty', { width },
@@ -626,7 +697,9 @@ export function createPanel(deps: PanelDeps) {
     // Footer hint
     if (showFooter) {
       children.push(line(
-        [h(Text, { dimColor: true, wrap: 'truncate-end' }, focused ? '1-4 折叠 · a 全收 · ↑↓/滚轮 · Enter · S 选仓 · R 更新' : 'Ctrl+B 聚焦后可用键盘 · R 更新')],
+        [h(Text, { dimColor: true, wrap: 'truncate-end' }, filter.open
+          ? '输入即过滤 · Backspace 删除 · Esc 清空退出 · ↑↓/Enter 照常'
+          : focused ? '1-4 折叠 · a 全收 · f 过滤 · S 选仓 · Enter 打开 · R 更新' : 'Ctrl+B 聚焦后可用键盘 · R 更新')],
         'footer', { width },
       ));
     }
