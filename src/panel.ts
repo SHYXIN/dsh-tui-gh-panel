@@ -60,6 +60,12 @@ function buildRows(snap: Snapshot): SelectableRow[] {
   return rows;
 }
 
+/** Stable identity of a row across refreshes: URL plus its last change. */
+function rowKey(row: SelectableRow): string {
+  const at = row.item?.updatedAt ?? row.pr?.updatedAt ?? '';
+  return `${row.url ?? ''}|${at}`;
+}
+
 /** One wheel notch moves one row (dsh-tui reports a notch as deltaY ±3). */
 function scrollRows(deltaY: unknown): number {
   return Math.sign(Number(deltaY) || 0);
@@ -133,6 +139,38 @@ export function createPanel(deps: PanelDeps) {
     const sectionsRef = React.useRef(visibleSections);
     sectionsRef.current = visibleSections;
     const selected = Math.min(sel, Math.max(0, visibleRows.length - 1));
+
+    // URL-anchored selection: refreshes reorder rows by updatedAt, so the
+    // cursor must follow the entry, not the line number — otherwise Enter
+    // silently opens a different PR after every poll.
+    const lastUrlRef = React.useRef(null);
+    lastUrlRef.current = visibleRows[selected]?.url ?? null;
+    React.useEffect(() => {
+      const url = lastUrlRef.current;
+      if (!url) return;
+      const idx = rowsRef.current.findIndex((r: SelectableRow) => r.url === url);
+      if (idx >= 0 && idx !== selRef.current) setSel(idx);
+    }, [rows]);
+
+    // "New since last visit": everything on screen when you leave the panel
+    // is marked seen; rows that appeared or changed while away render with a
+    // marker when you come back. The very first load primes the baseline so
+    // the world doesn't show up as all-new.
+    const seenRef = React.useRef(new Set());
+    const primedRef = React.useRef(false);
+    React.useEffect(() => {
+      if (!props.visible) {
+        for (const r of rowsRef.current) seenRef.current.add(rowKey(r));
+        return;
+      }
+      if (!primedRef.current && snap.lastUpdated) {
+        for (const r of rowsRef.current) seenRef.current.add(rowKey(r));
+        primedRef.current = true;
+      }
+    }, [props.visible, snap.lastUpdated]);
+    const isNewRow = (row: SelectableRow) => !seenRef.current.has(rowKey(row));
+    const newCountOf = (sectionRows: SelectableRow[]) =>
+      sectionRows.reduce((n, r) => n + (isNewRow(r) ? 1 : 0), 0);
 
     // Header-line accounting decides how many rows can render.
     const showGuide = snap.repo === null && !hasRepoData && !snap.loading;
@@ -252,7 +290,9 @@ export function createPanel(deps: PanelDeps) {
     const rowLine = (absIndex: number, row: SelectableRow, left: any, right?: any) => {
       const isSelected = focused && absIndex === selected;
       const isHover = hover === absIndex;
-      const cursor = (isSelected || (isHover && !focused)) ? '❯' : ' ';
+      const isNew = isNewRow(row);
+      const cursor = (isSelected || (isHover && !focused)) ? '❯' : isNew ? '•' : ' ';
+      const cursorColor = isSelected ? 'accent' : isNew ? 'cyan' : undefined;
       return h(
         Box,
         {
@@ -264,7 +304,7 @@ export function createPanel(deps: PanelDeps) {
           onMouseOver: () => setHover(absIndex),
           onMouseOut: () => setHover(null),
         },
-        h(Text, { color: isSelected ? 'accent' : undefined }, cursor),
+        h(Text, { color: cursorColor }, cursor),
         left,
         ...(right ? [right] : []),
       );
@@ -285,9 +325,10 @@ export function createPanel(deps: PanelDeps) {
 
     const children: any[] = [];
 
-    // Header
+    // Header — the refresh stamp is absolute (a relative "12s 前" freezes
+    // between renders and lies about staleness).
     const updated = snap.lastUpdated
-      ? ` ${Math.max(0, Math.round((Date.now() - Date.parse(snap.lastUpdated)) / 1000))}s 前`
+      ? ` ${new Date(snap.lastUpdated).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 刷`
       : '';
     children.push(line([
       h(Text, { color: 'accent', bold: true }, '⎇ GitHub'),
@@ -308,9 +349,12 @@ export function createPanel(deps: PanelDeps) {
     // Inbox · PR
     if (prInboxRows.length > 0 || allEmpty) {
       const folded = fold.pr;
+      const prNew = newCountOf(prInboxRows);
       children.push(sectionHead('pr', [
         h(Text, { bold: true, dimColor: true },
-          `${folded ? '▶' : '▼'} PR ${prInboxRows.length}${folded ? '' : rangeHint(prInboxRows.length, prWin.from, prWin.from + showOf.pr, showOf.pr)}`),
+          `${folded ? '▶' : '▼'} PR ${prInboxRows.length}`),
+        ...(prNew > 0 && !folded ? [h(Text, { key: 'new', color: 'cyan' }, ` (+${prNew})`)] : []),
+        ...(folded ? [] : [h(Text, { key: 'range', dimColor: true }, rangeHint(prInboxRows.length, prWin.from, prWin.from + showOf.pr, showOf.pr))]),
       ]));
       if (allEmpty) {
         children.push(line(
@@ -328,9 +372,12 @@ export function createPanel(deps: PanelDeps) {
     // Inbox · Issue
     if (issueInboxRows.length > 0) {
       const folded = fold.issue;
+      const issueNew = newCountOf(issueInboxRows);
       children.push(sectionHead('issue', [
         h(Text, { bold: true, dimColor: true },
-          `${folded ? '▶' : '▼'} Issue ${issueInboxRows.length}${folded ? '' : rangeHint(issueInboxRows.length, issueWin.from, issueWin.from + showOf.issue, showOf.issue)}`),
+          `${folded ? '▶' : '▼'} Issue ${issueInboxRows.length}`),
+        ...(issueNew > 0 && !folded ? [h(Text, { key: 'new', color: 'cyan' }, ` (+${issueNew})`)] : []),
+        ...(folded ? [] : [h(Text, { key: 'range', dimColor: true }, rangeHint(issueInboxRows.length, issueWin.from, issueWin.from + showOf.issue, showOf.issue))]),
       ]));
       if (!folded) {
         const prCount = prInboxRows.length;
@@ -346,11 +393,14 @@ export function createPanel(deps: PanelDeps) {
       const rd = snap.repoData!;
       const last = rd.runs[0];
       const g = runGlyph(last);
+      const repoNew = newCountOf(repoPrRows);
       children.push(sectionHead('repo', [
         h(Text, { bold: true, dimColor: true }, `${folded ? '▶' : '▼'} ${rd.repo} `),
         h(Text, { color: g.color }, `${g.glyph} CI`),
         h(Text, { dimColor: true }, last ? ` ${last.workflowName}` : ''),
-        h(Text, { dimColor: true }, ` · PR ${repoPrRows.length}${folded ? '' : rangeHint(repoPrRows.length, repoWin.from, repoWin.from + showOf.repo, showOf.repo)}`),
+        h(Text, { dimColor: true }, ` · PR ${repoPrRows.length}`),
+        ...(repoNew > 0 && !folded ? [h(Text, { key: 'new', color: 'cyan' }, ` (+${repoNew})`)] : []),
+        ...(folded ? [] : [h(Text, { key: 'range', dimColor: true }, rangeHint(repoPrRows.length, repoWin.from, repoWin.from + showOf.repo, showOf.repo))]),
       ]));
       if (!folded) {
         if (repoPrRows.length === 0) {

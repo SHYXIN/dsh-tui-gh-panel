@@ -1,6 +1,6 @@
 {
   "name": "dsh-tui-gh-panel",
-  "version": "0.1.0",
+  "version": "1.1.0",
   "description": "GitHub inbox side panel for dsh-TUI: PRs/issues assigned to or mentioning you, plus the current repo's open PRs and default-branch CI summary. Read-only, powered by the gh CLI.",
   "repository": {
     "type": "git",
