@@ -77,12 +77,12 @@ export function apply(ctx: any, config: any): void {
 
   const intervalSec = Math.max(MIN_INTERVAL_SEC, Number(config?.intervalSec) || 60);
   if (config?.pollEnabled !== false) {
-    const timer =
-      typeof ctx.setInterval === 'function'
-        ? ctx.setInterval(() => void store.refresh(), intervalSec * 1000)
-        : setInterval(() => void store.refresh(), intervalSec * 1000);
-    if (typeof ctx.setInterval !== 'function' && typeof timer === 'object' && timer !== null) {
-      ctx.on('dispose', () => clearInterval(timer as unknown as ReturnType<typeof setInterval>));
+    // Plain global timer on purpose: cordis exposes timers through a `timer`
+    // service that would need its own inject declaration, and the callback
+    // only touches the store. Cleared on dispose.
+    const timer = setInterval(() => void store.refresh(), intervalSec * 1000);
+    if (typeof timer === 'object' && timer !== null) {
+      ctx.on('dispose', () => clearInterval(timer as ReturnType<typeof setInterval>));
     }
   }
 
