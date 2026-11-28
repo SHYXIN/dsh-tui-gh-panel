@@ -373,7 +373,7 @@ export interface RepoListRow {
 export async function fetchRepoList(limit = 500): Promise<RepoListRow[]> {
   const capped = Math.max(1, Math.min(500, limit));
   const j = await ghJson<Array<Record<string, unknown>>>([
-    'repo', 'list', '--paginate', '--limit', String(capped), '--json', 'nameWithOwner,visibility,isPrivate,pushedAt',
+    'repo', 'list', '--limit', String(capped), '--json', 'nameWithOwner,visibility,isPrivate,pushedAt',
   ]);
   return (j ?? [])
     .map(r => ({
