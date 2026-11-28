@@ -65,12 +65,35 @@ export function createPanel(deps: PanelDeps) {
       store.subscribe, store.getSnapshot, store.getSnapshot,
     );
     const rows: SelectableRow[] = React.useMemo(() => buildRows(snap), [snap]);
+
+    // Height budget: header + error are fixed; the rest splits between the
+    // two sections, inbox first but never squeezing the repo section away.
+    const height = Number(props.height) || 20;
+    const width = Number(props.width) || 40;
+    const showFooter = height >= 4;
+    const errorLine = snap.error ? 1 : 0;
+    const capacity = Math.max(1, height - 1 - errorLine - (showFooter ? 1 : 0));
+    const inboxRows = rows.filter(r => r.kind === 'inbox');
+    const prRows = rows.filter(r => r.kind === 'pr');
+    const hasRepoSection = Boolean(snap.repoData) || snap.repo === null;
+    const sectionHeads = hasRepoSection ? 2 : 1;
+    const listBudget = Math.max(0, capacity - sectionHeads);
+    const inboxCap = Math.min(inboxRows.length, Math.max(0, Math.ceil(listBudget * 0.6)));
+    const prCap = Math.min(prRows.length, Math.max(0, listBudget - inboxCap));
+    const inboxSlice = inboxRows.slice(0, inboxCap);
+    const prSlice = prRows.slice(0, prCap);
+    // Selection lives on the rows that are actually rendered — letting it
+    // walk into unrendered rows made the cursor vanish at the bottom edge.
+    const visibleRows: SelectableRow[] = React.useMemo(
+      () => [...inboxSlice, ...prSlice], [snap, height],
+    );
+
     const [sel, setSel] = React.useState(0);
     const [hover, setHover] = React.useState(null);
     const selRef = React.useRef(0);
     selRef.current = sel;
-    const rowsRef = React.useRef(rows);
-    rowsRef.current = rows;
+    const rowsRef = React.useRef(visibleRows);
+    rowsRef.current = visibleRows;
 
     // Refresh when the panel becomes visible with no data yet (first open,
     // or the host remounted us after another tab was active).
@@ -110,7 +133,7 @@ export function createPanel(deps: PanelDeps) {
       });
     }, [host]);
 
-    const selected = Math.min(sel, Math.max(0, rows.length - 1));
+    const selected = Math.min(sel, Math.max(0, visibleRows.length - 1));
     const openRow = (row: SelectableRow | undefined) => {
       if (row?.url) deps.openUrl(row.url);
     };
@@ -139,23 +162,6 @@ export function createPanel(deps: PanelDeps) {
       );
     };
 
-    // Height budget: header + error are fixed; the rest splits between the
-    // two sections, inbox first but never squeezing the repo section away.
-    const height = Number(props.height) || 20;
-    const width = Number(props.width) || 40;
-    const showFooter = height >= 4;
-    const errorLine = snap.error ? 1 : 0;
-    const capacity = Math.max(1, height - 1 - errorLine - (showFooter ? 1 : 0));
-
-    const inboxRows = rows.filter(r => r.kind === 'inbox');
-    const prRows = rows.filter(r => r.kind === 'pr');
-    const hasRepoSection = Boolean(snap.repoData) || snap.repo === null;
-    const sectionHeads = hasRepoSection ? 2 : 1;
-    const listBudget = Math.max(0, capacity - sectionHeads);
-    const inboxCap = Math.min(inboxRows.length, Math.max(0, Math.ceil(listBudget * 0.6)));
-    const prCap = Math.min(prRows.length, Math.max(0, listBudget - inboxCap));
-    const inboxSlice = inboxRows.slice(0, inboxCap);
-    const prSlice = prRows.slice(0, prCap);
     let rowCursor = -1;
     const absIndex = () => { rowCursor += 1; return rowCursor; };
 
