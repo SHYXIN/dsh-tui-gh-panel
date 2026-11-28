@@ -16,6 +16,7 @@
 
 import type { FoldState, GhStore, RepoPick } from './store.js';
 import type { CiRun, DiscussionItem, InboxItem, RepoPr, Snapshot } from './gh.js';
+import { SEM } from './semantics.js';
 
 export interface PanelDeps {
   store: GhStore;
@@ -33,20 +34,20 @@ interface SelectableRow {
 
 function checkGlyph(check: RepoPr['check']): { glyph: string; color?: string } {
   switch (check) {
-    case 'passing': return { glyph: '✓', color: 'green' };
-    case 'failing': return { glyph: '✗', color: 'red' };
-    case 'pending': return { glyph: '●', color: 'yellow' };
+    case 'passing': return { glyph: '✓', color: SEM.checkPass };
+    case 'failing': return { glyph: '✗', color: SEM.checkFail };
+    case 'pending': return { glyph: '●', color: SEM.checkPending };
     default: return { glyph: '·' };
   }
 }
 
 function runGlyph(run: CiRun | undefined): { glyph: string; color?: string } {
   if (!run) return { glyph: '·' };
-  if (/IN_PROGRESS|QUEUED|PENDING|RUNNING/i.test(run.status)) return { glyph: '●', color: 'yellow' };
+  if (/IN_PROGRESS|QUEUED|PENDING|RUNNING/i.test(run.status)) return { glyph: '●', color: SEM.checkPending };
   const c = (run.conclusion ?? '').toUpperCase();
-  if (c === 'SUCCESS' || c === 'NEUTRAL') return { glyph: '✓', color: 'green' };
+  if (c === 'SUCCESS' || c === 'NEUTRAL') return { glyph: '✓', color: SEM.checkPass };
   if (c === '') return { glyph: '·' };
-  return { glyph: '✗', color: 'red' };
+  return { glyph: '✗', color: SEM.checkFail };
 }
 
 /** Flat selection order: inbox PRs, inbox issues, discussions, repo PRs.
@@ -75,7 +76,7 @@ function scrollRows(deltaY: unknown): number {
 }
 
 function rangeHint(total: number, from: number, to: number, show: number): string {
-  return total > show ? `（${from + 1}-${to}/${total}）` : '';
+  return total > show ? `(${from + 1}-${to}/${total})` : '';
 }
 
 function relativeDays(updatedAt: string): number {
@@ -422,10 +423,10 @@ export function createPanel(deps: PanelDeps) {
       const isHover = hover === absIndex;
       const isNew = isNewRow(row);
       const cursor = (isSelected || (isHover && !focused)) ? '❯' : isNew ? '•' : ' ';
-      const cursorColor = isSelected ? 'accent' : isNew ? 'cyan' : undefined;
+      const cursorColor = isSelected ? SEM.selected : isNew ? SEM.isNew : undefined;
       // Row highlight: the whole line takes the accent color so the selection
       // reads at a glance, not just the two-column cursor.
-      const rowColor = isSelected ? 'accent' : undefined;
+      const rowColor = isSelected ? SEM.selected : undefined;
       return h(
         Box,
         {
@@ -446,11 +447,11 @@ export function createPanel(deps: PanelDeps) {
     const inboxRowLine = (absIndex: number, row: SelectableRow) => {
       const item = row.item!;
       const isSelected = focused && absIndex === selected;
-      const rowColor = isSelected ? 'accent' : undefined;
+      const rowColor = isSelected ? SEM.selected : undefined;
       const badge = item.kind === 'pr' && item.reviewDecision === 'CHANGES_REQUESTED'
-        ? h(Text, { key: 'rd', color: 'red' }, ' ✗CR')
+        ? h(Text, { key: 'rd', color: SEM.reviewChanges }, ' ✗CR')
         : item.kind === 'pr' && item.reviewDecision === 'APPROVED'
-          ? h(Text, { key: 'ok', color: 'green' }, ' ✓OK')
+          ? h(Text, { key: 'ok', color: SEM.reviewApproved }, ' ✓OK')
           : null;
       const comments = item.kind === 'pr' && (item.comments ?? 0) > 0
         ? h(Text, { key: 'cm', dimColor: rowColor ? undefined : true }, ` ↩${item.comments}`)
@@ -466,7 +467,7 @@ export function createPanel(deps: PanelDeps) {
       // cleanly at its own edge instead of shearing mid-glyph.
       return rowLine(absIndex, row, () =>
         h(Box, { key: `in-${absIndex}`, width: Math.max(10, width - 2), flexShrink: 1, overflow: 'hidden' }, [
-          h(Text, { key: 'tag', color: tagColorOf(item) }, `[${tagGlyphOf(item)}] `),
+          h(Text, { key: 'tag', dimColor: rowColor ? undefined : true }, `[${tagGlyphOf(item)}] `),
           h(Text, { key: 'ref', dimColor: rowColor ? undefined : true, color: rowColor }, `${item.repo}#${item.number} `),
           h(Box, { key: 'tw', flexGrow: 1, height: 1, overflow: 'hidden' },
             h(Text, { key: 'title', color: rowColor, wrap: 'truncate-end' }, item.title)),
@@ -482,14 +483,14 @@ export function createPanel(deps: PanelDeps) {
     // Picker mode replaces the body entirely.
     if (picker.open) {
       children.push(line([
-        h(Text, { color: 'accent', bold: true }, '⎇ 选择仓库'),
+        h(Text, { color: SEM.brand, bold: true }, '⎇ 选择仓库'),
         picker.loading
-          ? h(Text, { color: 'yellow' }, ' 列出中…')
+          ? h(Text, { color: SEM.loading }, ' 列出中…')
           : h(Text, { dimColor: true }, ` ${picker.rows.length}`),
       ], 'picker-head', { width }));
       if (picker.error) {
         children.push(line(
-          [h(Text, { color: 'red', wrap: 'truncate-end' }, `✗ ${picker.error}`)],
+          [h(Text, { color: SEM.error, wrap: 'truncate-end' }, `✗ ${picker.error}`)],
           'picker-error', { width },
         ));
       }
@@ -505,8 +506,8 @@ export function createPanel(deps: PanelDeps) {
         const days = relativeDays(pick.pushedAt);
         children.push(line(
           [
-            h(Text, { color: isSel ? 'accent' : undefined }, isSel ? '❯ ' : '  '),
-            h(Text, { color: isSel ? 'accent' : undefined }, pick.name),
+            h(Text, { color: isSel ? SEM.selected : undefined }, isSel ? '❯ ' : '  '),
+            h(Text, { color: isSel ? SEM.selected : undefined }, pick.name),
             h(Text, { dimColor: true }, days >= 1 ? `  +${days}d` : ''),
           ],
           `pick-${i}`, {
@@ -546,26 +547,33 @@ export function createPanel(deps: PanelDeps) {
       ? ` ${new Date(snap.lastUpdated).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 刷`
       : '';
     children.push(line([
-      h(Text, { color: 'accent', bold: true }, '⎇ GitHub'),
-      ...(redCount > 0 ? [h(Text, { key: 'red', color: 'red', bold: true }, ` ✗${redCount}`)] : []),
+      h(Text, { color: SEM.brand, bold: true }, '⎇ GitHub'),
       h(Text, { dimColor: true }, snap.login ? ` ${snap.login} ·` : ' ·'),
       snap.loading
-        ? h(Text, { color: 'yellow' }, ' 刷新中…')
+        ? h(Text, { color: SEM.loading }, ' 刷新中…')
         : h(Text, { dimColor: true }, updated || ' 未刷新'),
     ], 'header', { width }));
 
     // Filter indicator: shows the live filter word and how to leave it.
     if (ftext !== '' || filter.open) {
       children.push(line([
-        h(Text, { color: 'cyan', bold: true }, `⌕ "${filter.text}${filter.open ? '▏' : ''}"`),
+        h(Text, { color: SEM.isNew, bold: true }, `⌕ "${filter.text}${filter.open ? '▏' : ''}"`),
         h(Text, { dimColor: true }, filter.open ? ' 输入即过滤 · Esc 清空退出' : '（f 编辑 · Esc 清空）'),
       ], 'filter-line', { width }));
+    }
+
+    // Red alarm — independent row so it reads as ACTION, not metadata.
+    if (redCount > 0) {
+      children.push(line(
+        [h(Text, { color: SEM.checkFail, bold: true }, `✗ ${redCount} 个失败检查 — 按 4 展开当前仓库`)],
+        'red-row', { width },
+      ));
     }
 
     // Error
     if (snap.error) {
       children.push(line(
-        [h(Text, { color: 'red', wrap: 'truncate-end' }, `✗ ${snap.error}`)],
+        [h(Text, { color: SEM.error, wrap: 'truncate-end' }, `✗ ${snap.error}`)],
         'error', { width },
       ));
     }
@@ -576,7 +584,7 @@ export function createPanel(deps: PanelDeps) {
       const prNew = newCountOf(prInboxRows);
       children.push(sectionHead('pr', folded, [
         h(Text, { bold: true, dimColor: true }, `${folded ? '▶' : '▼'} PR ${prInboxRows.length}`),
-        ...(prNew > 0 ? [h(Text, { key: 'new', color: 'cyan' }, ` (+${prNew})`)] : []),
+        ...(prNew > 0 ? [h(Text, { key: 'new', color: SEM.isNew }, ` (+${prNew})`)] : []),
         ...(folded ? [] : [h(Text, { key: 'range', dimColor: true }, rangeHint(prInboxRows.length, prWin.from, prWin.from + showOf.pr, showOf.pr))]),
       ]));
       if (filterNoMatch) {
@@ -603,7 +611,7 @@ export function createPanel(deps: PanelDeps) {
       const issueNew = newCountOf(issueInboxRows);
       children.push(sectionHead('issue', folded, [
         h(Text, { bold: true, dimColor: true }, `${folded ? '▶' : '▼'} Issue ${issueInboxRows.length}`),
-        ...(issueNew > 0 ? [h(Text, { key: 'new', color: 'cyan' }, ` (+${issueNew})`)] : []),
+        ...(issueNew > 0 ? [h(Text, { key: 'new', color: SEM.isNew }, ` (+${issueNew})`)] : []),
         ...(folded ? [] : [h(Text, { key: 'range', dimColor: true }, rangeHint(issueInboxRows.length, issueWin.from, issueWin.from + showOf.issue, showOf.issue))]),
       ]));
       if (!folded) {
@@ -620,7 +628,7 @@ export function createPanel(deps: PanelDeps) {
       const discNew = newCountOf(discRows);
       children.push(sectionHead('disc', folded, [
         h(Text, { bold: true, dimColor: true }, `${folded ? '▶' : '▼'} Discussions ${discRows.length}`),
-        ...(discNew > 0 ? [h(Text, { key: 'new', color: 'cyan' }, ` (+${discNew})`)] : []),
+        ...(discNew > 0 ? [h(Text, { key: 'new', color: SEM.isNew }, ` (+${discNew})`)] : []),
         ...(folded ? [] : [h(Text, { key: 'range', dimColor: true }, rangeHint(discRows.length, discWin.from, discWin.from + showOf.disc, showOf.disc))]),
       ]));
       if (!folded) {
@@ -652,7 +660,7 @@ export function createPanel(deps: PanelDeps) {
         h(Text, { color: g.color }, ` ${g.glyph} CI`),
         h(Text, { dimColor: true }, last ? ` ${last.workflowName}` : ''),
         h(Text, { dimColor: true }, ` · PR ${repoPrRows.length}`),
-        ...(repoNew > 0 ? [h(Text, { key: 'new', color: 'cyan' }, ` (+${repoNew})`)] : []),
+        ...(repoNew > 0 ? [h(Text, { key: 'new', color: SEM.isNew }, ` (+${repoNew})`)] : []),
         ...(folded ? [] : [h(Text, { key: 'range', dimColor: true }, rangeHint(repoPrRows.length, repoWin.from, repoWin.from + showOf.repo, showOf.repo))]),
       ]));
       if (!folded) {
@@ -674,7 +682,7 @@ export function createPanel(deps: PanelDeps) {
             ? ` ✗${pr.checkName ?? ''}`.trimEnd()
             : ` ${cg.glyph}`;
           const mergeBadge = pr.mergeState === 'CONFLICTING' || pr.mergeState === 'DIRTY'
-            ? h(Text, { key: 'ms', color: 'yellow' }, ' ⚡CF')
+            ? h(Text, { key: 'ms', color: SEM.conflict }, ' ⚡CF')
             : null;
           children.push(rowLine(abs, row, (rowColor?: string) =>
             h(Box, { key: `rp-${abs}`, width: Math.max(8, width - 4), flexShrink: 1, overflow: 'hidden' }, [
@@ -721,6 +729,4 @@ function tagGlyphOf(item: InboxItem): string {
   return item.reason === 'assigned' ? 'a' : item.reason === 'authored' ? '@' : item.reason === 'review-requested' ? 'r' : 'm';
 }
 
-function tagColorOf(item: InboxItem): string | undefined {
-  return item.reason === 'assigned' ? 'cyan' : item.reason === 'authored' ? 'green' : item.reason === 'review-requested' ? 'yellow' : 'magenta';
-}
+
