@@ -8,6 +8,12 @@
  */
 import Schema from '@deepseek-ai/schemastery';
 export declare const name = "gh-panel";
+/**
+ * Declarative cordis inject: the fiber's intercept map is built from this
+ * declaration, so `ctx.tuiPanels` is readable inside apply(), and activation
+ * is deferred until the side-panel runtime has actually mounted.
+ */
+export declare const inject: string[];
 export declare const Config: Schema<Schemastery.ObjectS<{
     intervalSec: Schema<number, number>;
     pollEnabled: Schema<boolean, boolean>;
