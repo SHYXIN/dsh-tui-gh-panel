@@ -22,6 +22,7 @@ export interface FoldState {
     issue: boolean;
     disc: boolean;
     repo: boolean;
+    repos: boolean;
 }
 export interface RepoPick {
     name: string;

@@ -11,6 +11,7 @@ export interface GhPanelState {
         issue: boolean;
         disc: boolean;
         repo: boolean;
+        repos: boolean;
     };
 }
 export declare function stateFilePath(): string;

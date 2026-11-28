@@ -48,13 +48,20 @@ export interface RepoData {
   runs: CiRun[];
 }
 
+export interface RepoListRow {
+  nameWithOwner: string;
+  visibility: string;
+  pushedAt: string;
+}
+
 export interface Snapshot {
   inbox: InboxItem[];
   discussions: DiscussionItem[];
+  repoList: RepoListRow[];
   login: string | null;
   repo: string | null;
   repoData: RepoData | null;
-  fold: { pr: boolean; issue: boolean; disc: boolean; repo: boolean };
+  fold: { pr: boolean; issue: boolean; disc: boolean; repo: boolean; repos: boolean };
   lastUpdated: string | null;
   loading: boolean;
   error: string | null;
@@ -426,6 +433,26 @@ export async function ghAvailable(): Promise<boolean> {
     ghProbe = false;
   }
   return ghProbe;
+}
+
+export interface RepoListRow {
+  nameWithOwner: string;
+  visibility: string;
+  pushedAt: string;
+}
+
+export async function fetchRepoList(limit = 20): Promise<RepoListRow[]> {
+  const capped = Math.max(1, Math.min(50, limit));
+  const j = await ghJson<Array<Record<string, unknown>>>([
+    'repo', 'list', '--limit', String(capped), '--json', 'nameWithOwner,visibility,isPrivate,pushedAt',
+  ]);
+  return (j ?? [])
+    .map(r => ({
+      nameWithOwner: String(r.nameWithOwner ?? ''),
+      visibility: String(r.visibility ?? (r.isPrivate ? 'Private' : 'Public')),
+      pushedAt: String(r.pushedAt ?? ''),
+    }))
+    .filter(r => r.nameWithOwner !== '');
 }
 
 export type ErrorKind = 'ratelimit' | 'auth' | 'network' | 'other';

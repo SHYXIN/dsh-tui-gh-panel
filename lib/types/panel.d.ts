@@ -1,17 +1,9 @@
 /**
- * The side panel itself. Four windowed sections: inbox PRs, inbox issues,
- * Discussions involving you, and the current workspace repo (open PRs with a
- * check glyph + a default-branch CI line). Long lists scroll per section —
- * the selection moves through every row and each section's window follows it.
+ * GitHub panel — 五段窗口化 + 仓库速览：PR 收件箱 / Issues /
+ * Discussions / 当前仓库 CI / 仓库速览。段标题常驻（空段显示标题 + 空态），
+ * 折叠只留标题行并让出预算；段窗口随选择移动。
  *
- * Repo picking: when no repo is known (or on `S`), the panel switches to an
- * in-place picker listing the account's recently pushed repos; the choice
- * persists to the state file.
- *
- * Interaction contract follows the dsh-tui side-panel props: `host.onKey`
- * while focused, `onClick` / `onWheel` per row. Rendering never throws — a
- * missing `ui` primitive or an absent store field degrades to a plain text
- * line, because the host disables a panel after three consecutive crashes.
+ * 语义色板见 semantics.ts（一词一色）。渲染永不抛异常。
  */
 import type { GhStore } from './store.js';
 export interface PanelDeps {

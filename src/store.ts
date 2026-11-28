@@ -12,8 +12,8 @@
  */
 
 import {
-  ghAvailable, classifyError, detectRepo, fetchDiscussions, fetchInbox, fetchRepoCandidates, fetchRepoData, ghLogin, messageOfExport,
-  type DiscussionItem, type RepoData, type Snapshot,
+  fetchRepoList, ghAvailable, classifyError, detectRepo, fetchDiscussions, fetchInbox, fetchRepoCandidates, fetchRepoData, ghLogin, messageOfExport,
+  type DiscussionItem, type RepoData, type RepoListRow, type Snapshot,
 } from './gh.js';
 import { loadState, saveState } from './state.js';
 
@@ -29,6 +29,7 @@ export interface FoldState {
   issue: boolean;
   disc: boolean;
   repo: boolean;
+  repos: boolean;
 }
 
 export interface RepoPick {
@@ -46,8 +47,8 @@ function asRepo(value: unknown): string | null {
 }
 
 const EMPTY: Snapshot = {
-  inbox: [], discussions: [], login: null, repo: null, repoData: null,
-  fold: { pr: false, issue: false, disc: false, repo: false },
+  inbox: [], discussions: [], repoList: [], login: null, repo: null, repoData: null,
+  fold: { pr: false, issue: false, disc: false, repo: false, repos: false },
   lastUpdated: null, loading: false, error: null,
 };
 
@@ -74,6 +75,7 @@ export class GhStore {
           issue: state.fold.issue === true,
           disc: state.fold.disc === true,
           repo: state.fold.repo === true,
+          repos: state.fold.repos === true,
         },
       });
     }
@@ -107,13 +109,13 @@ export class GhStore {
   }
 
   collapseAll(): void {
-    const fold = { pr: true, issue: true, disc: true, repo: true };
+    const fold = { pr: true, issue: true, disc: true, repo: true, repos: true };
     this.set({ fold });
     void saveState({ fold });
   }
 
   expandAll(): void {
-    const fold = { pr: false, issue: false, disc: false, repo: false };
+    const fold = { pr: false, issue: false, disc: false, repo: false, repos: false };
     this.set({ fold });
     void saveState({ fold });
   }
@@ -150,7 +152,9 @@ export class GhStore {
       }
 
       const limit = asNumber(this.config.limit, 30);
-      const [login, inboxResult] = await Promise.all([
+      let repoList: RepoListRow[] = this.snapshot.repoList;
+      const [freshRepoList, login, inboxResult] = await Promise.all([
+        fetchRepoList(20).catch(() => [] as RepoListRow[]),
         ghLogin(),
         fetchInbox(limit).catch(e => {
           throw new Error(`${messageOfExport(e)}（gh 需已安装并登录：gh auth status）`);
@@ -189,7 +193,7 @@ export class GhStore {
       }
 
       this.set({
-        inbox, login, repo, repoData, discussions,
+        inbox, login, repoList: freshRepoList, repo, repoData, discussions,
         error,
         lastUpdated: new Date().toISOString(),
         loading: false,

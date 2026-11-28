@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Persistent convenience state (`~/.dsh-tui/gh-panel.json`): the picked repo
  * and the per-section fold layout. Anything here is a preference, never a
  * credential — failures degrade silently because a preference file must not
@@ -11,7 +11,7 @@ import path from 'node:path';
 
 export interface GhPanelState {
   repo?: string | null;
-  fold?: { pr: boolean; issue: boolean; disc: boolean; repo: boolean };
+  fold?: { pr: boolean; issue: boolean; disc: boolean; repo: boolean; repos: boolean };
 }
 
 export function stateFilePath(): string {

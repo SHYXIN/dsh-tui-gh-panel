@@ -41,9 +41,15 @@ export interface RepoData {
     prs: RepoPr[];
     runs: CiRun[];
 }
+export interface RepoListRow {
+    nameWithOwner: string;
+    visibility: string;
+    pushedAt: string;
+}
 export interface Snapshot {
     inbox: InboxItem[];
     discussions: DiscussionItem[];
+    repoList: RepoListRow[];
     login: string | null;
     repo: string | null;
     repoData: RepoData | null;
@@ -52,6 +58,7 @@ export interface Snapshot {
         issue: boolean;
         disc: boolean;
         repo: boolean;
+        repos: boolean;
     };
     lastUpdated: string | null;
     loading: boolean;
@@ -111,6 +118,12 @@ export declare function ghLogin(): Promise<string | null>;
 /** One-time `gh --version` probe so a missing CLI becomes setup guidance
  * instead of a per-refresh error. */
 export declare function ghAvailable(): Promise<boolean>;
+export interface RepoListRow {
+    nameWithOwner: string;
+    visibility: string;
+    pushedAt: string;
+}
+export declare function fetchRepoList(limit?: number): Promise<RepoListRow[]>;
 export type ErrorKind = 'ratelimit' | 'auth' | 'network' | 'other';
 /** Classify a gh failure so the panel can tell the user what to DO about it. */
 export declare function classifyError(message: string): ErrorKind;
