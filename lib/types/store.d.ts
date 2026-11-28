@@ -21,7 +21,6 @@ export interface FoldState {
     pr: boolean;
     issue: boolean;
     disc: boolean;
-    repo: boolean;
     repos: boolean;
 }
 export interface RepoPick {
@@ -43,8 +42,6 @@ export declare class GhStore {
     toggleFold(key: keyof FoldState): void;
     collapseAll(): void;
     expandAll(): void;
-    /** The section target: config override, then the picked repo, then cwd. */
-    private resolveRepo;
     refresh(): Promise<void>;
 }
 //# sourceMappingURL=store.d.ts.map

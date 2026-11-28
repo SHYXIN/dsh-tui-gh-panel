@@ -12,8 +12,8 @@
  */
 
 import {
-  fetchRepoList, ghAvailable, classifyError, detectRepo, fetchDiscussions, fetchInbox, fetchRepoData, ghLogin, messageOfExport,
-  type DiscussionItem, type RepoData, type RepoListRow, type Snapshot,
+  fetchRepoList, ghAvailable, classifyError, fetchDiscussions, fetchInbox, ghLogin, messageOfExport,
+  type DiscussionItem, type RepoListRow, type Snapshot,
 } from './gh.js';
 import { saveState } from './state.js';
 
@@ -28,7 +28,6 @@ export interface FoldState {
   pr: boolean;
   issue: boolean;
   disc: boolean;
-  repo: boolean;
   repos: boolean;
 }
 
@@ -47,8 +46,8 @@ function asRepo(value: unknown): string | null {
 }
 
 const EMPTY: Snapshot = {
-  inbox: [], discussions: [], repoList: [], login: null, repo: null, repoData: null,
-  fold: { pr: false, issue: false, disc: false, repo: false, repos: false },
+  inbox: [], discussions: [], repoList: [], login: null,
+  fold: { pr: false, issue: false, disc: false, repos: false },
   lastUpdated: null, loading: false, error: null,
 };
 
@@ -93,23 +92,18 @@ export class GhStore {
   }
 
   collapseAll(): void {
-    const fold = { pr: true, issue: true, disc: true, repo: true, repos: true };
+    const fold = { pr: true, issue: true, disc: true, repos: true };
     this.set({ fold });
     void saveState({ fold });
   }
 
   expandAll(): void {
-    const fold = { pr: false, issue: false, disc: false, repo: false, repos: false };
+    const fold = { pr: false, issue: false, disc: false, repos: false };
     this.set({ fold });
     void saveState({ fold });
   }
 
 
-
-  /** The section target: config override, then the picked repo, then cwd. */
-  private resolveRepo(): string | null {
-    return asRepo(this.config.repo) ?? detectRepo();
-  }
 
   async refresh(): Promise<void> {
     if (this.inflight) return;
@@ -146,20 +140,10 @@ export class GhStore {
         discError = `Discussions 拉取失败：${messageOfExport(e)}`;
       }
 
-      let repoData: RepoData | null = null;
-      let repoError: string | null = null;
-      const repo = this.resolveRepo();
-      if (repo) {
-        try {
-          repoData = await fetchRepoData(repo, limit);
-        } catch (e) {
-          repoError = `当前仓库 ${repo} 拉取失败：${messageOfExport(e)}`;
-        }
-      }
+
 
       let error: string | null = null;
-      if (repoError && discError) error = `${repoError}；${discError}`;
-      else error = repoError ?? discError;
+      if (discError) error = discError;
       if (rateLimited) {
         error = `${error ? `${error}；` : ''}GitHub 搜索限流：部分分组本轮缺失（按 R 重试）`;
       } else if (failedBuckets > 0) {
@@ -167,7 +151,7 @@ export class GhStore {
       }
 
       this.set({
-        inbox, login, repoList: freshRepoList, repo, repoData, discussions,
+        inbox, login, repoList: freshRepoList, discussions,
         error,
         lastUpdated: new Date().toISOString(),
         loading: false,

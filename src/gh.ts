@@ -20,6 +20,7 @@ export interface InboxItem {
   updatedAt: string;
   reviewDecision?: string | null;
   comments?: number;
+  check?: { check: 'passing' | 'failing' | 'pending' | null; checkName: string | null };
 }
 
 export interface RepoPr {
@@ -41,12 +42,6 @@ export interface CiRun {
   conclusion: string | null;
 }
 
-export interface RepoData {
-  repo: string;
-  defaultBranch: string | null;
-  prs: RepoPr[];
-  runs: CiRun[];
-}
 
 export interface RepoListRow {
   nameWithOwner: string;
@@ -59,9 +54,7 @@ export interface Snapshot {
   discussions: DiscussionItem[];
   repoList: RepoListRow[];
   login: string | null;
-  repo: string | null;
-  repoData: RepoData | null;
-  fold: { pr: boolean; issue: boolean; disc: boolean; repo: boolean; repos: boolean };
+  fold: { pr: boolean; issue: boolean; disc: boolean; repos: boolean };
   lastUpdated: string | null;
   loading: boolean;
   error: string | null;
@@ -111,6 +104,7 @@ type SearchHit = {
   repository?: unknown;
   reviewDecision?: unknown;
   comments?: unknown;
+  statusCheckRollup?: unknown;
 };
 
 function normalizeHit(hit: SearchHit, kind: InboxItem['kind'], reason: InboxItem['reason']): InboxItem | null {
@@ -129,10 +123,11 @@ function normalizeHit(hit: SearchHit, kind: InboxItem['kind'], reason: InboxItem
     updatedAt: typeof hit.updatedAt === 'string' ? hit.updatedAt : '',
     reviewDecision: typeof hit.reviewDecision === 'string' ? hit.reviewDecision : null,
     comments: Number.isFinite(comments) ? comments : 0,
+    check: typeof hit.statusCheckRollup !== 'undefined' ? checkSummary(hit.statusCheckRollup) : undefined,
   };
 }
 
-const PR_FIELDS = 'number,title,url,updatedAt,repository,author,reviewDecision,comments';
+const PR_FIELDS = 'number,title,url,updatedAt,repository,author,reviewDecision,comments,statusCheckRollup';
 const ISSUE_FIELDS = 'number,title,url,updatedAt,repository';
 
 /**
@@ -234,23 +229,6 @@ function rankOf(item: InboxItem): number {
   return base + (item.kind === 'pr' ? 0 : 1);
 }
 
-/** owner/name of the workspace the harness was started in, if it is a git checkout. */
-export function detectRepo(cwd?: string): string | null {
-  try {
-    // sync keeps activation cheap and orderable before the first render
-    const url = execFileSync('git', ['config', '--get', 'remote.origin.url'], {
-      cwd: cwd ?? process.cwd(),
-      timeout: 5_000,
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    })
-      .toString()
-      .trim();
-    return repoFromUrl(url);
-  } catch {
-    return null;
-  }
-}
 
 export function repoFromUrl(url: string): string | null {
   const trimmed = url.trim().replace(/\.git$/i, '');
@@ -287,55 +265,6 @@ export function checkSummary(rollup: unknown): { check: RepoPr['check']; checkNa
   return { check: worst, checkName: worst === 'pending' ? pendingName : null };
 }
 
-/** Per-PR checks plus a default-branch workflow summary for the detected repo. */
-export async function fetchRepoData(repo: string, limit: number): Promise<RepoData> {
-  const capped = Math.max(1, Math.min(20, Math.floor(limit) || 15));
-  const view = await ghJson<{ defaultBranchRef?: { name?: unknown } | null }>([
-    'repo', 'view', repo, '--json', 'defaultBranchRef',
-  ]);
-  const branch = typeof view?.defaultBranchRef?.name === 'string' ? view.defaultBranchRef.name : 'main';
-
-  const [prsResult, runsResult] = await Promise.allSettled([
-    ghJson<Record<string, unknown>[]>([
-      'pr', 'list', '-R', repo, '--state', 'open', '--limit', String(capped),
-      '--json', 'number,title,headRefName,url,updatedAt,statusCheckRollup,reviewDecision,mergeStateStatus,comments',
-    ]),
-    ghJson<Record<string, unknown>[]>([
-      'run', 'list', '-R', repo, '--branch', branch, '--limit', '3',
-      '--json', 'workflowName,status,conclusion',
-    ]),
-  ]);
-
-  const prs: RepoPr[] = prsResult.status === 'fulfilled'
-    ? (prsResult.value ?? []).map(p => {
-        const summary = checkSummary(p.statusCheckRollup);
-        const comments = Number(p.comments);
-        return {
-          number: Number(p.number),
-          title: String(p.title ?? ''),
-          headRefName: String(p.headRefName ?? ''),
-          url: String(p.url ?? ''),
-          updatedAt: String(p.updatedAt ?? ''),
-          check: summary.check,
-          checkName: summary.checkName,
-          reviewDecision: typeof p.reviewDecision === 'string' ? p.reviewDecision : null,
-          mergeState: typeof p.mergeStateStatus === 'string' ? p.mergeStateStatus : null,
-          comments: Number.isFinite(comments) ? comments : 0,
-        };
-      }).filter(p => Number.isFinite(p.number) && p.title)
-      .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
-    : [];
-
-  const runs: CiRun[] = runsResult.status === 'fulfilled'
-    ? (runsResult.value ?? []).map(r => ({
-        workflowName: String(r.workflowName ?? ''),
-        status: String(r.status ?? ''),
-        conclusion: r.conclusion == null ? null : String(r.conclusion),
-      })).filter(r => r.workflowName)
-    : [];
-
-  return { repo, defaultBranch: branch, prs, runs };
-}
 
 export interface DiscussionItem {
   number: number;

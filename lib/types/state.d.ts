@@ -10,7 +10,6 @@ export interface GhPanelState {
         pr: boolean;
         issue: boolean;
         disc: boolean;
-        repo: boolean;
         repos: boolean;
     };
 }

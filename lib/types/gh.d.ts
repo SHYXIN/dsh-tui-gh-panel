@@ -17,6 +17,10 @@ export interface InboxItem {
     updatedAt: string;
     reviewDecision?: string | null;
     comments?: number;
+    check?: {
+        check: 'passing' | 'failing' | 'pending' | null;
+        checkName: string | null;
+    };
 }
 export interface RepoPr {
     number: number;
@@ -35,12 +39,6 @@ export interface CiRun {
     status: string;
     conclusion: string | null;
 }
-export interface RepoData {
-    repo: string;
-    defaultBranch: string | null;
-    prs: RepoPr[];
-    runs: CiRun[];
-}
 export interface RepoListRow {
     nameWithOwner: string;
     visibility: string;
@@ -51,13 +49,10 @@ export interface Snapshot {
     discussions: DiscussionItem[];
     repoList: RepoListRow[];
     login: string | null;
-    repo: string | null;
-    repoData: RepoData | null;
     fold: {
         pr: boolean;
         issue: boolean;
         disc: boolean;
-        repo: boolean;
         repos: boolean;
     };
     lastUpdated: string | null;
@@ -81,8 +76,6 @@ export interface InboxResult {
     rateLimited: boolean;
 }
 export declare function fetchInbox(limit: number): Promise<InboxResult>;
-/** owner/name of the workspace the harness was started in, if it is a git checkout. */
-export declare function detectRepo(cwd?: string): string | null;
 export declare function repoFromUrl(url: string): string | null;
 /**
  * Collapse a mixed statusCheckRollup to the worst state, keeping the name of
@@ -92,8 +85,6 @@ export declare function checkSummary(rollup: unknown): {
     check: RepoPr['check'];
     checkName: string | null;
 };
-/** Per-PR checks plus a default-branch workflow summary for the detected repo. */
-export declare function fetchRepoData(repo: string, limit: number): Promise<RepoData>;
 export interface DiscussionItem {
     number: number;
     title: string;
