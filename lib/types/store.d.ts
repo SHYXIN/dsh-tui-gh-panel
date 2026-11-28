@@ -17,12 +17,6 @@ export interface StoreConfig {
     repo?: unknown;
     limit?: unknown;
 }
-export interface FoldState {
-    pr: boolean;
-    issue: boolean;
-    disc: boolean;
-    repo: boolean;
-}
 export interface RepoPick {
     name: string;
     pushedAt: string;
@@ -44,8 +38,6 @@ export declare class GhStore {
     subscribe: (listener: () => void) => (() => void);
     getSnapshot: () => Snapshot;
     private set;
-    /** Fold toggle from the panel; persisted so the layout survives restarts. */
-    toggleFold(key: keyof FoldState): void;
     /** Pick the repo section's target; persisted, and `repo:` config outranks it. */
     selectRepo(name: string | null): void;
     /** Picker candidates: the account's own repos, most recent push first. */

@@ -1,9 +1,8 @@
 /**
- * The side panel itself. Four windowed, foldable sections: inbox PRs, inbox
- * issues, Discussions involving you, and the current workspace repo (open
- * PRs with a check glyph + a default-branch CI line). Long lists scroll per
- * section; a section header click (or ←/→) folds/unfolds it, and folded
- * sections give their row budget back to the others.
+ * The side panel itself. Four windowed sections: inbox PRs, inbox issues,
+ * Discussions involving you, and the current workspace repo (open PRs with a
+ * check glyph + a default-branch CI line). Long lists scroll per section —
+ * the selection moves through every row and each section's window follows it.
  *
  * Repo picking: when no repo is known (or on `S`), the panel switches to an
  * in-place picker listing the account's recently pushed repos; the choice

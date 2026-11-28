@@ -11,7 +11,6 @@ import path from 'node:path';
 
 export interface GhPanelState {
   repo?: string | null;
-  fold?: { pr: boolean; issue: boolean; disc: boolean; repo: boolean };
 }
 
 export function stateFilePath(): string {

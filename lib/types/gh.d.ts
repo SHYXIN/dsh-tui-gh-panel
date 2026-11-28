@@ -47,12 +47,6 @@ export interface Snapshot {
     login: string | null;
     repo: string | null;
     repoData: RepoData | null;
-    fold: {
-        pr: boolean;
-        issue: boolean;
-        disc: boolean;
-        repo: boolean;
-    };
     lastUpdated: string | null;
     loading: boolean;
     error: string | null;

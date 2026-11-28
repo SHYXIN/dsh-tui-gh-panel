@@ -24,13 +24,6 @@ export interface StoreConfig {
   limit?: unknown;
 }
 
-export interface FoldState {
-  pr: boolean;
-  issue: boolean;
-  disc: boolean;
-  repo: boolean;
-}
-
 export interface RepoPick {
   name: string;
   pushedAt: string;
@@ -47,7 +40,6 @@ function asRepo(value: unknown): string | null {
 
 const EMPTY: Snapshot = {
   inbox: [], discussions: [], login: null, repo: null, repoData: null,
-  fold: { pr: false, issue: false, disc: false, repo: false },
   lastUpdated: null, loading: false, error: null,
 };
 
@@ -74,14 +66,6 @@ export class GhStore {
   async prime(): Promise<void> {
     const state = await loadState();
     this.stateRepo = asRepo(state.repo);
-    const fold = this.snapshot.fold;
-    if (state.fold && typeof state.fold === 'object') {
-      fold.pr = state.fold.pr === true;
-      fold.issue = state.fold.issue === true;
-      fold.disc = state.fold.disc === true;
-      fold.repo = state.fold.repo === true;
-    }
-    this.set({ fold: { ...fold } });
   }
 
   setVisible(v: boolean): void {
@@ -100,13 +84,6 @@ export class GhStore {
   private set(partial: Partial<Snapshot>): void {
     this.snapshot = { ...this.snapshot, ...partial };
     this.listeners.forEach(l => l());
-  }
-
-  /** Fold toggle from the panel; persisted so the layout survives restarts. */
-  toggleFold(key: keyof FoldState): void {
-    const fold = { ...this.snapshot.fold, [key]: !this.snapshot.fold[key] };
-    this.set({ fold });
-    void saveState({ fold });
   }
 
   /** Pick the repo section's target; persisted, and `repo:` config outranks it. */
