@@ -1,8 +1,9 @@
 /**
- * The side panel itself. Three windowed sections: inbox PRs, inbox issues,
- * and the current workspace repo (open PRs with a check glyph + a
- * default-branch CI line). Long lists scroll: the selection moves through
- * every row and each section's window follows it.
+ * The side panel itself. Three windowed, foldable sections: inbox PRs, inbox
+ * issues, and the current workspace repo (open PRs with a check glyph + a
+ * default-branch CI line). Long lists scroll per section; a section header
+ * click (or ←/→ on the selection) folds/unfolds it, and folded sections give
+ * their row budget back to the others.
  *
  * Interaction contract follows the dsh-tui side-panel props: `host.onKey`
  * while focused, `onClick` / `onWheel` per row. Rendering never throws — a
