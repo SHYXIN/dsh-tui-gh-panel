@@ -1,10 +1,10 @@
 {
-  "name": "@dsh-tui-ecosystem/example-plugin",
+  "name": "dsh-tui-gh-panel",
   "version": "0.1.0",
-  "description": "Example dsh-TUI ecosystem plugin: per-session turn counters via log-only session events, plus an optional TUI prompt slot.",
+  "description": "GitHub inbox side panel for dsh-TUI: PRs/issues assigned to or mentioning you, plus the current repo's open PRs and default-branch CI summary. Read-only, powered by the gh CLI.",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/dsh-tui-ecosystem/plugin-template.git"
+    "url": "git+https://github.com/SHYXIN/dsh-tui-gh-panel.git"
   },
   "type": "module",
   "main": "lib/types/index.js",
@@ -14,18 +14,14 @@
       "types": "./lib/types/index.d.ts",
       "import": "./lib/types/index.js"
     },
-    "./events": {
-      "types": "./lib/types/events.d.ts",
-      "import": "./lib/types/events.js"
-    },
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
   "files": [
     "lib",
-    "skills",
     "cordis.patch.yml",
-    "dsh-plugin.json"
+    "dsh-plugin.json",
+    "DESIGN.md"
   ],
   "publishConfig": {
     "access": "public"
@@ -35,6 +31,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "test": "node --test",
     "check:manifest": "node scripts/check-manifest.mjs"
   },
   "license": "MIT",

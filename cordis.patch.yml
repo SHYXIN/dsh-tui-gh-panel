@@ -1,10 +1,20 @@
-# Bundle patch for the example plugin: insert the plugin as a profile row.
+# GitHub inbox panel for dsh-tui.
 #
-# Override rows (no `insert`) replace the target row's WHOLE `config` — restate
-# every key the row owns. New rows go inside `insert`; never re-mount service
-# rows the dsh-base layer already provides.
+# Install (npm):
+#   dsh plugin --profile dsh-tui add dsh-tui-gh-panel
+#
+# Development from a checkout:
+#   dsh plugin --profile dsh-tui add link:$PWD
+#
+# Tune it by id from the profile's own cordis.patch.yml. A row patch replaces
+# the whole `config`, so restate every key you need:
+#
+#   - id: gh-panel
+#     config:
+#       intervalSec: 60 # poll cadence; 15s floor, set pollEnabled: false to stop
+#       pollEnabled: true
+#       repo: '' # force owner/name (e.g. ccch1mneyyy/dsh-TUI) instead of auto-detect
+#
 - insert:
-    - id: example-plugin
-      name: '@dsh-tui-ecosystem/example-plugin'
-      config:
-        slot: true
+    - id: gh-panel
+      name: 'dsh-tui-gh-panel'

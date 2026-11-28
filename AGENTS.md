@@ -1,13 +1,7 @@
-# plugin-template — local rules
+# dsh-tui-gh-panel — local rules
 
-This folder is the `dsh-tui-ecosystem/plugin-template` repository: a starting
-scaffold for dsh-TUI ecosystem plugins.
-
-- This is a **template**: copy the folder (or fork the repo) and rename
-  `package.json`'s `name` before publishing.
-- Keep the ESM contract: `.js` import suffixes, `name`/`Config`/`apply`
-  exports, no default export, `lib/types/` build output committed on release.
-- `src/registration.ts` and `src/events.ts` implement the log-only session
-  event rules from the core guide (`docs/plugins.md`) — keep them in sync with
-  upstream when copying.
-- Do not commit, tag, or publish without an explicit user request.
+- `DESIGN.md` 是设计共识的单一真相源；改动行为前先对齐它，v1 范围外的东西（GitLab、写操作、面板内复制）不要顺手加。
+- ESM 契约保持模板口径：`.js` import 后缀、`name`/`Config`/`apply` 三个导出、无 default export、构建产物 `lib/types/`。
+- fail-open 是硬规则：`ctx.tuiPanels` / `gh` / `git` 任一缺席都降级为提示文案，不允许激活失败；渲染函数永不抛异常（宿主连续崩溃 3 次会禁用面板）。
+- 所有 gh JSON 解析走防御性归一化（形状跨版本漂移），新增字段同样处理并进 `test/`。
+- 不在无明确用户请求时 commit、tag 或 publish。
