@@ -123,7 +123,7 @@ export function createPanel(deps: PanelDeps) {
 
     // Equal split of the row budget across non-empty sections, remainder to
     // the earlier ones so scarce space never leaves a section at zero lines.
-    const startRefs = React.useRef<{ [key: string]: number }>({ pr: 0, issue: 0, repo: 0 });
+    const startRefs = React.useRef({ pr: 0, issue: 0, repo: 0 });
     const [sel, setSel] = React.useState(0);
     const [hover, setHover] = React.useState(null);
     const selRef = React.useRef(0);
