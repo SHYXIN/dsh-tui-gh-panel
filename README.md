@@ -2,6 +2,8 @@
 
 dsh-TUI 的 GitHub 收件侧栏面板：`Ctrl+B` 打开侧栏后出现「⎇ GitHub」胶囊，收两块内容——
 
+![dsh-tui-gh-panel 侧栏面板](assets/panel.png)
+
 - **收件箱**：全 GitHub 范围内与你相关的 open PR / issue，**PR 与 Issue 分两组展示**——分配给你（`[a]`）、你发起的（`[@]`）、提及你的（`[m]`）、等你 review（`[r]`）。
 - **Discussions**：全 GitHub 范围内 involving 你（发起/参与/提及）的 discussions（GraphQL `involves:@me`）。
 - **当前仓库**：从工作区 `remote.origin.url` 自动识别的仓库（可用 `repo` 配置或面板内选仓覆盖）的 open PR 列表（每条带 check 状态与**失败 check 名**、冲突 ⚡ 标）+ 默认分支 CI 摘要；识别不到时按 `S` 从你最近活跃的仓库里直接选。
@@ -77,6 +79,12 @@ pnpm install
 pnpm build          # tsc → lib/types/
 pnpm test           # node --test（数据归一化快照）
 pnpm check:manifest # dsh-plugin.json 校验
+```
+
+README 截图由 `assets/panel.html` 驱动，重生成：
+
+```sh
+msedge --headless=new --disable-gpu --force-device-scale-factor=2 --window-size=760,470 --screenshot=assets/panel.png "file:///<repo>/assets/panel.html"
 ```
 
 设计共识与接缝记录见 [DESIGN.md](./DESIGN.md)。参考实现致谢 [dsh-tui-workspace-sidebar](https://github.com/Ding-Kyoma/dsh-tui-workspace-sidebar)。
