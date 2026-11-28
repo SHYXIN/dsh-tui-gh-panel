@@ -18,6 +18,8 @@ export interface PanelDeps {
   store: GhStore;
   openUrl: (url: string) => void;
   refresh: () => void;
+  /** Panel-column visibility, so polling can slow down while hidden. */
+  setVisible?: (v: boolean) => void;
 }
 
 interface SelectableRow {
@@ -228,6 +230,7 @@ export function createPanel(deps: PanelDeps) {
     React.useEffect(() => {
       const wasVisible = visibleRef.current;
       visibleRef.current = Boolean(props.visible);
+      deps.setVisible?.(visibleRef.current);
       if (!wasVisible && props.visible && !snap.lastUpdated && !snap.loading) deps.refresh();
     }, [props.visible]);
 

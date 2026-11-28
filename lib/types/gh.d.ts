@@ -59,7 +59,14 @@ export declare function normalizeRepository(value: unknown): string;
  * missing one flag still yields the other buckets; at the default 60s
  * cadence six search calls sit comfortably inside the 30/min search budget.
  */
-export declare function fetchInbox(limit: number): Promise<InboxItem[]>;
+export interface InboxResult {
+    items: InboxItem[];
+    /** Buckets that failed this round (tolerated — the other buckets still render). */
+    failedBuckets: number;
+    /** True when at least one failed bucket was a rate-limit rejection. */
+    rateLimited: boolean;
+}
+export declare function fetchInbox(limit: number): Promise<InboxResult>;
 /** owner/name of the workspace the harness was started in, if it is a git checkout. */
 export declare function detectRepo(cwd?: string): string | null;
 export declare function repoFromUrl(url: string): string | null;
@@ -74,6 +81,12 @@ export declare function checkSummary(rollup: unknown): {
 /** Per-PR checks plus a default-branch workflow summary for the detected repo. */
 export declare function fetchRepoData(repo: string, limit: number): Promise<RepoData>;
 export declare function ghLogin(): Promise<string | null>;
+/** One-time `gh --version` probe so a missing CLI becomes setup guidance
+ * instead of a per-refresh error. */
+export declare function ghAvailable(): Promise<boolean>;
+export type ErrorKind = 'ratelimit' | 'auth' | 'network' | 'other';
+/** Classify a gh failure so the panel can tell the user what to DO about it. */
+export declare function classifyError(message: string): ErrorKind;
 /** System browser, fire-and-forget; the panel never stalls on it. */
 export declare function openInBrowser(url: string): void;
 export declare function messageOfExport(error: unknown): string;

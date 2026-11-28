@@ -52,8 +52,9 @@ export function apply(ctx: any, config: any): void {
     store,
     openUrl: (url: string) => openInBrowser(url),
     refresh: () => {
-      void store.refresh();
+      void store.refresh(true);
     },
+    setVisible: (v: boolean) => store.setVisible(v),
   };
 
   let registered = false;
@@ -78,9 +79,9 @@ export function apply(ctx: any, config: any): void {
   const intervalSec = Math.max(MIN_INTERVAL_SEC, Number(config?.intervalSec) || 60);
   if (config?.pollEnabled !== false) {
     // Plain global timer on purpose: cordis exposes timers through a `timer`
-    // service that would need its own inject declaration, and the callback
-    // only touches the store. Cleared on dispose.
-    const timer = setInterval(() => void store.refresh(), intervalSec * 1000);
+    // service that would need its own inject declaration. The tick consults
+    // the store's visible-aware gap and backoff, so it fires but may skip.
+    const timer = setInterval(() => store.maybeTick(intervalSec), intervalSec * 1000);
     if (typeof timer === 'object' && timer !== null) {
       ctx.on('dispose', () => clearInterval(timer as ReturnType<typeof setInterval>));
     }

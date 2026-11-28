@@ -133,7 +133,15 @@ const ISSUE_FIELDS = 'number,title,url,updatedAt,repository';
  * missing one flag still yields the other buckets; at the default 60s
  * cadence six search calls sit comfortably inside the 30/min search budget.
  */
-export async function fetchInbox(limit: number): Promise<InboxItem[]> {
+export interface InboxResult {
+  items: InboxItem[];
+  /** Buckets that failed this round (tolerated — the other buckets still render). */
+  failedBuckets: number;
+  /** True when at least one failed bucket was a rate-limit rejection. */
+  rateLimited: boolean;
+}
+
+export async function fetchInbox(limit: number): Promise<InboxResult> {
   const capped = Math.max(1, Math.min(50, Math.floor(limit) || 30));
   const searches: Array<{ kind: InboxItem['kind']; reason: InboxItem['reason']; args: string[] }> = [
     {
@@ -168,16 +176,30 @@ export async function fetchInbox(limit: number): Promise<InboxItem[]> {
     },
   ];
 
-  const settled = await Promise.allSettled(searches.map(s => ghJson<SearchHit[]>(s.args)));
-  const failures = settled.filter(s => s.status === 'rejected');
+  // Sequential with small gaps: GitHub explicitly advises against
+  // back-to-back search requests, and parallel bursts trip the secondary
+  // rate limiter that returns opaque 403s.
+  const results: Array<PromiseSettledResult<SearchHit[]>> = [];
+  for (const s of searches) {
+    try {
+      results.push({ status: 'fulfilled', value: await ghJson<SearchHit[]>(s.args) });
+    } catch (reason) {
+      results.push({ status: 'rejected', reason });
+    }
+    await new Promise(resolve => setTimeout(resolve, 300));
+  }
+  const failures = results.filter(r => r.status === 'rejected');
   if (failures.length === searches.length) {
     const first = failures[0] as PromiseRejectedResult;
     throw new Error(`gh search failed: ${messageOf(first.reason)}`);
   }
+  const rateLimited = failures.some(
+    f => classifyError(messageOf((f as PromiseRejectedResult).reason)) === 'ratelimit',
+  );
 
   const byUrl = new Map<string, InboxItem>();
   searches.forEach((s, i) => {
-    const result = settled[i];
+    const result = results[i];
     if (result.status !== 'fulfilled') return;
     for (const hit of result.value ?? []) {
       const item = normalizeHit(hit, s.kind, s.reason);
@@ -188,7 +210,11 @@ export async function fetchInbox(limit: number): Promise<InboxItem[]> {
     }
   });
 
-  return [...byUrl.values()].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+  return {
+    items: [...byUrl.values()].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)),
+    failedBuckets: failures.length,
+    rateLimited,
+  };
 }
 
 function rankOf(item: InboxItem): number {
@@ -302,13 +328,43 @@ export async function fetchRepoData(repo: string, limit: number): Promise<RepoDa
   return { repo, defaultBranch: branch, prs, runs };
 }
 
+let loginCache: { value: string | null; at: number } | null = null;
+
 export async function ghLogin(): Promise<string | null> {
+  if (loginCache && Date.now() - loginCache.at < 600_000) return loginCache.value;
   try {
     const user = await ghJson<{ login?: unknown }>(['api', 'user']);
-    return typeof user?.login === 'string' ? user.login : null;
+    loginCache = { value: typeof user?.login === 'string' ? user.login : null, at: Date.now() };
   } catch {
-    return null;
+    loginCache = { value: null, at: Date.now() };
   }
+  return loginCache.value;
+}
+
+let ghProbe: boolean | null = null;
+
+/** One-time `gh --version` probe so a missing CLI becomes setup guidance
+ * instead of a per-refresh error. */
+export async function ghAvailable(): Promise<boolean> {
+  if (ghProbe !== null) return ghProbe;
+  try {
+    await run('gh', ['--version'], undefined, 10_000);
+    ghProbe = true;
+  } catch {
+    ghProbe = false;
+  }
+  return ghProbe;
+}
+
+export type ErrorKind = 'ratelimit' | 'auth' | 'network' | 'other';
+
+/** Classify a gh failure so the panel can tell the user what to DO about it. */
+export function classifyError(message: string): ErrorKind {
+  const m = message.toLowerCase();
+  if (/secondary rate|rate limit|abuse detection|http 403/.test(m)) return 'ratelimit';
+  if (/http 401|bad credentials|authentication|unauthorized|gh auth/.test(m)) return 'auth';
+  if (/enotfound|econn|etimedout|timeout|socket hang up|network/.test(m)) return 'network';
+  return 'other';
 }
 
 /** System browser, fire-and-forget; the panel never stalls on it. */
