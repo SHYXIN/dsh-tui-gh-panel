@@ -1,9 +1,13 @@
 /**
- * The side panel itself. Three windowed, foldable sections: inbox PRs, inbox
- * issues, and the current workspace repo (open PRs with a check glyph + a
- * default-branch CI line). Long lists scroll per section; a section header
- * click (or ←/→ on the selection) folds/unfolds it, and folded sections give
- * their row budget back to the others.
+ * The side panel itself. Four windowed, foldable sections: inbox PRs, inbox
+ * issues, Discussions involving you, and the current workspace repo (open
+ * PRs with a check glyph + a default-branch CI line). Long lists scroll per
+ * section; a section header click (or ←/→) folds/unfolds it, and folded
+ * sections give their row budget back to the others.
+ *
+ * Repo picking: when no repo is known (or on `S`), the panel switches to an
+ * in-place picker listing the account's recently pushed repos; the choice
+ * persists to the state file.
  *
  * Interaction contract follows the dsh-tui side-panel props: `host.onKey`
  * while focused, `onClick` / `onWheel` per row. Rendering never throws — a

@@ -50,9 +50,11 @@ export interface RepoData {
 
 export interface Snapshot {
   inbox: InboxItem[];
+  discussions: DiscussionItem[];
   login: string | null;
   repo: string | null;
   repoData: RepoData | null;
+  fold: { pr: boolean; issue: boolean; disc: boolean; repo: boolean };
   lastUpdated: string | null;
   loading: boolean;
   error: string | null;
@@ -326,6 +328,76 @@ export async function fetchRepoData(repo: string, limit: number): Promise<RepoDa
     : [];
 
   return { repo, defaultBranch: branch, prs, runs };
+}
+
+export interface DiscussionItem {
+  number: number;
+  title: string;
+  url: string;
+  updatedAt: string;
+  repo: string;
+}
+
+export interface RepoCandidate {
+  name: string;
+  pushedAt: string;
+}
+
+/**
+ * Discussions involving the logged-in account. `involves:@me` is the only
+ * qualifier verified against the live GraphQL API — `mentions:@me` is
+ * silently ignored by the discussion search index (it matches everything),
+ * so it must never be sent.
+ */
+export async function fetchDiscussions(limit: number): Promise<DiscussionItem[]> {
+  const capped = Math.max(1, Math.min(20, Math.floor(limit) || 10));
+  const query = 'query($first: Int!) { search(type: DISCUSSION, query: "involves:@me", first: $first) { nodes { ... on Discussion { number title url updatedAt repository { nameWithOwner } } } } }';
+  const res = await ghJson<{
+    data?: {
+      search?: {
+        nodes?: Array<{
+          number?: unknown;
+          title?: unknown;
+          url?: unknown;
+          updatedAt?: unknown;
+          repository?: { nameWithOwner?: unknown } | null;
+        }>;
+      };
+    };
+    errors?: Array<{ message?: unknown }>;
+  }>(['api', 'graphql', '-f', `query=${query}`, '-F', `first=${capped}`]);
+  if (res.errors?.length) {
+    const first = res.errors[0];
+    throw new Error(typeof first?.message === 'string' ? first.message : 'GraphQL search failed');
+  }
+  const nodes = res.data?.search?.nodes ?? [];
+  return nodes
+    .map(n => ({
+      number: Number(n.number),
+      title: String(n.title ?? ''),
+      url: String(n.url ?? ''),
+      updatedAt: String(n.updatedAt ?? ''),
+      repo: typeof n.repository?.nameWithOwner === 'string'
+        ? n.repository.nameWithOwner
+        : normalizeRepository(n.repository),
+    }))
+    .filter(d => d.title !== '' && d.url !== '' && Number.isFinite(d.number));
+}
+
+/** The account's own repos, most recently pushed first (picker candidates). */
+export async function fetchRepoCandidates(limit: number): Promise<RepoCandidate[]> {
+  const capped = Math.max(1, Math.min(50, Math.floor(limit) || 10));
+  const list = await ghJson<Array<{ nameWithOwner?: unknown; pushedAt?: unknown }>>([
+    'repo', 'list', '--limit', String(capped * 2), '--json', 'nameWithOwner,pushedAt',
+  ]);
+  return (list ?? [])
+    .map(r => ({
+      name: typeof r.nameWithOwner === 'string' ? r.nameWithOwner : '',
+      pushedAt: typeof r.pushedAt === 'string' ? r.pushedAt : '',
+    }))
+    .filter(r => r.name !== '')
+    .sort((a, b) => (a.pushedAt < b.pushedAt ? 1 : -1))
+    .slice(0, capped);
 }
 
 let loginCache: { value: string | null; at: number } | null = null;

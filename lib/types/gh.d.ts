@@ -43,9 +43,16 @@ export interface RepoData {
 }
 export interface Snapshot {
     inbox: InboxItem[];
+    discussions: DiscussionItem[];
     login: string | null;
     repo: string | null;
     repoData: RepoData | null;
+    fold: {
+        pr: boolean;
+        issue: boolean;
+        disc: boolean;
+        repo: boolean;
+    };
     lastUpdated: string | null;
     loading: boolean;
     error: string | null;
@@ -80,6 +87,26 @@ export declare function checkSummary(rollup: unknown): {
 };
 /** Per-PR checks plus a default-branch workflow summary for the detected repo. */
 export declare function fetchRepoData(repo: string, limit: number): Promise<RepoData>;
+export interface DiscussionItem {
+    number: number;
+    title: string;
+    url: string;
+    updatedAt: string;
+    repo: string;
+}
+export interface RepoCandidate {
+    name: string;
+    pushedAt: string;
+}
+/**
+ * Discussions involving the logged-in account. `involves:@me` is the only
+ * qualifier verified against the live GraphQL API — `mentions:@me` is
+ * silently ignored by the discussion search index (it matches everything),
+ * so it must never be sent.
+ */
+export declare function fetchDiscussions(limit: number): Promise<DiscussionItem[]>;
+/** The account's own repos, most recently pushed first (picker candidates). */
+export declare function fetchRepoCandidates(limit: number): Promise<RepoCandidate[]>;
 export declare function ghLogin(): Promise<string | null>;
 /** One-time `gh --version` probe so a missing CLI becomes setup guidance
  * instead of a per-refresh error. */

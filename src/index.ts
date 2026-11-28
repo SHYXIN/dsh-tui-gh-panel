@@ -87,7 +87,8 @@ export function apply(ctx: any, config: any): void {
     }
   }
 
-  // Initial fetch so the first open has data.
-  void store.refresh();
+  // Initial fetch so the first open has data — after preferences load, since
+  // the picked repo feeds the repo-section resolution.
+  void store.prime().then(() => store.refresh());
   logger?.info?.(`gh-panel: panel registered (dispose=${registered}), poll every ${intervalSec}s`);
 }

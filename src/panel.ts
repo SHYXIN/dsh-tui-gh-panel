@@ -1,9 +1,13 @@
 /**
- * The side panel itself. Three windowed, foldable sections: inbox PRs, inbox
- * issues, and the current workspace repo (open PRs with a check glyph + a
- * default-branch CI line). Long lists scroll per section; a section header
- * click (or ←/→ on the selection) folds/unfolds it, and folded sections give
- * their row budget back to the others.
+ * The side panel itself. Four windowed, foldable sections: inbox PRs, inbox
+ * issues, Discussions involving you, and the current workspace repo (open
+ * PRs with a check glyph + a default-branch CI line). Long lists scroll per
+ * section; a section header click (or ←/→) folds/unfolds it, and folded
+ * sections give their row budget back to the others.
+ *
+ * Repo picking: when no repo is known (or on `S`), the panel switches to an
+ * in-place picker listing the account's recently pushed repos; the choice
+ * persists to the state file.
  *
  * Interaction contract follows the dsh-tui side-panel props: `host.onKey`
  * while focused, `onClick` / `onWheel` per row. Rendering never throws — a
@@ -11,8 +15,8 @@
  * line, because the host disables a panel after three consecutive crashes.
  */
 
-import type { GhStore } from './store.js';
-import type { CiRun, InboxItem, RepoPr, Snapshot } from './gh.js';
+import type { FoldState, GhStore, RepoPick } from './store.js';
+import type { CiRun, DiscussionItem, InboxItem, RepoPr, Snapshot } from './gh.js';
 
 export interface PanelDeps {
   store: GhStore;
@@ -24,8 +28,9 @@ export interface PanelDeps {
 
 interface SelectableRow {
   url: string | null;
-  kind: 'inbox' | 'pr';
+  kind: 'inbox' | 'discussion' | 'pr';
   item?: InboxItem;
+  disc?: DiscussionItem;
   pr?: RepoPr;
 }
 
@@ -47,7 +52,7 @@ function runGlyph(run: CiRun | undefined): { glyph: string; color?: string } {
   return { glyph: '✗', color: 'red' };
 }
 
-/** Flat order: inbox PRs, inbox issues, then the repo's PRs. */
+/** Flat selection order: inbox PRs, inbox issues, discussions, repo PRs. */
 function buildRows(snap: Snapshot): SelectableRow[] {
   const rows: SelectableRow[] = [];
   for (const item of snap.inbox) {
@@ -56,16 +61,11 @@ function buildRows(snap: Snapshot): SelectableRow[] {
   for (const item of snap.inbox) {
     if (item.kind === 'issue') rows.push({ url: item.url, kind: 'inbox', item });
   }
+  for (const d of snap.discussions) rows.push({ url: d.url, kind: 'discussion', disc: d });
   if (snap.repoData) {
     for (const pr of snap.repoData.prs) rows.push({ url: pr.url, kind: 'pr', pr });
   }
   return rows;
-}
-
-/** Stable identity of a row across refreshes: URL plus its last change. */
-function rowKey(row: SelectableRow): string {
-  const at = row.item?.updatedAt ?? row.pr?.updatedAt ?? '';
-  return `${row.url ?? ''}|${at}`;
 }
 
 /** One wheel notch moves one row (dsh-tui reports a notch as deltaY ±3). */
@@ -77,7 +77,10 @@ function rangeHint(total: number, from: number, to: number, show: number): strin
   return total > show ? `（${from + 1}-${to}/${total}）` : '';
 }
 
-type FoldState = { pr: boolean; issue: boolean; repo: boolean };
+function relativeDays(updatedAt: string): number {
+  if (!updatedAt) return 0;
+  return Math.floor((Date.now() - Date.parse(updatedAt)) / 86_400_000);
+}
 
 export function createPanel(deps: PanelDeps) {
   const { store } = deps;
@@ -103,33 +106,55 @@ export function createPanel(deps: PanelDeps) {
 
     const prInboxRows = rows.filter(r => r.kind === 'inbox' && r.item!.kind === 'pr');
     const issueInboxRows = rows.filter(r => r.kind === 'inbox' && r.item!.kind === 'issue');
+    const discRows = rows.filter(r => r.kind === 'discussion');
     const repoPrRows = rows.filter(r => r.kind === 'pr');
     const hasRepoData = snap.repoData !== null;
-    const allEmpty = prInboxRows.length === 0 && issueInboxRows.length === 0 && !hasRepoData;
+    const allEmpty = prInboxRows.length === 0 && issueInboxRows.length === 0
+      && discRows.length === 0 && !hasRepoData;
 
-    const [fold, setFold] = React.useState({ pr: false, issue: false, repo: false } as FoldState);
-    const toggleSection = (key: string) => {
-      setFold((c: FoldState) => ({ ...c, [key]: !c[key as keyof FoldState] } as FoldState));
+    // Repo picker: an in-place mode replacing the whole body. Opened with
+    // `S` (or first-run guidance); Enter persists via store.selectRepo.
+    const [picker, setPicker] = React.useState({
+      open: false, rows: [] as RepoPick[], loading: false, error: null as string | null,
+    });
+    const [pickerSel, setPickerSel] = React.useState(0);
+    const pickerSelRef = React.useRef(0);
+    pickerSelRef.current = pickerSel;
+    const pickerRef = React.useRef(picker);
+    pickerRef.current = picker;
+    const openPicker = () => {
+      setPickerSel(0);
+      setPicker({ open: true, rows: [], loading: true, error: null });
+      store.repoCandidates()
+        .then(list => setPicker((p: any) => ({ ...p, rows: list, loading: false })))
+        .catch((e: any) => setPicker((p: any) => ({
+          ...p,
+          loading: false,
+          error: e instanceof Error ? e.message : String(e),
+        })));
     };
+    const closePicker = () => setPicker((p: any) => ({ ...p, open: false }));
 
     // Sections in flat order; folded sections drop out of the visible list,
     // handing their row budget to the others.
-    const allSections: Array<{ key: string; rows: SelectableRow[] }> = [
+    const allSections: Array<{ key: keyof FoldState; rows: SelectableRow[] }> = [
       { key: 'pr', rows: prInboxRows },
       { key: 'issue', rows: issueInboxRows },
+      { key: 'disc', rows: discRows },
       { key: 'repo', rows: repoPrRows },
     ];
-    const visibleSections: Array<{ key: string; rows: SelectableRow[]; visOffset: number }> = [];
+    const fold = snap.fold;
+    const visibleSections: Array<{ key: keyof FoldState; rows: SelectableRow[]; visOffset: number }> = [];
     let acc = 0;
     for (const def of allSections) {
-      if (!fold[def.key as keyof FoldState] && def.rows.length > 0) {
+      if (!fold[def.key] && def.rows.length > 0) {
         visibleSections.push({ key: def.key, rows: def.rows, visOffset: acc });
         acc += def.rows.length;
       }
     }
     const visibleRows: SelectableRow[] = React.useMemo(
       () => visibleSections.flatMap(d => d.rows),
-      [rows, fold.pr, fold.issue, fold.repo],
+      [rows, fold.pr, fold.issue, fold.disc, fold.repo],
     );
 
     const [sel, setSel] = React.useState(0);
@@ -178,6 +203,7 @@ export function createPanel(deps: PanelDeps) {
     const showGuide = snap.repo === null && !hasRepoData && !snap.loading;
     const headerLines = (prInboxRows.length > 0 || allEmpty ? 1 : 0)
       + (issueInboxRows.length > 0 ? 1 : 0)
+      + (discRows.length > 0 ? 1 : 0)
       + (hasRepoData ? 1 : 0)
       + (showGuide ? 1 : 0)
       + (allEmpty ? 1 : 0);
@@ -185,9 +211,9 @@ export function createPanel(deps: PanelDeps) {
 
     // Equal split of the row budget across unfolded non-empty sections,
     // remainder to the earlier ones.
-    const startRefs = React.useRef({ pr: 0, issue: 0, repo: 0 });
+    const startRefs = React.useRef({ pr: 0, issue: 0, disc: 0, repo: 0 });
     let remaining = listBudget;
-    const showOf: { [key: string]: number } = { pr: 0, issue: 0, repo: 0 };
+    const showOf: { [key: string]: number } = { pr: 0, issue: 0, disc: 0, repo: 0 };
     for (let i = 0; i < visibleSections.length; i++) {
       const def = visibleSections[i];
       const left = visibleSections.length - i;
@@ -199,29 +225,28 @@ export function createPanel(deps: PanelDeps) {
 
     // Keep-selection-visible per visible section.
     for (const def of visibleSections) {
-      const start = startRefs.current[def.key as keyof typeof startRefs.current] ?? 0;
+      const start = startRefs.current[def.key] ?? 0;
       const show = showOf[def.key];
       const local = selected - def.visOffset;
       if (show > 0 && local >= 0 && local < def.rows.length) {
         let next = start;
         if (local < next) next = local;
         if (local >= next + show) next = local - show + 1;
-        startRefs.current[def.key as keyof typeof startRefs.current]
-          = Math.max(0, Math.min(next, Math.max(0, def.rows.length - show)));
+        startRefs.current[def.key] = Math.max(0, Math.min(next, Math.max(0, def.rows.length - show)));
       } else {
-        startRefs.current[def.key as keyof typeof startRefs.current]
-          = Math.max(0, Math.min(start, Math.max(0, def.rows.length - show)));
+        startRefs.current[def.key] = Math.max(0, Math.min(start, Math.max(0, def.rows.length - show)));
       }
     }
 
-    const sliceOf = (key: string) => {
+    const sliceOf = (key: keyof FoldState) => {
       const def = visibleSections.find(d => d.key === key);
       if (!def) return { from: 0, rows: [] as SelectableRow[] };
-      const from = startRefs.current[key as keyof typeof startRefs.current] ?? 0;
+      const from = startRefs.current[key] ?? 0;
       return { from, rows: def.rows.slice(from, from + showOf[key]) };
     };
     const prWin = sliceOf('pr');
     const issueWin = sliceOf('issue');
+    const discWin = sliceOf('disc');
     const repoWin = sliceOf('repo');
 
     // Refresh when the panel becomes visible with no data yet (first open,
@@ -234,13 +259,41 @@ export function createPanel(deps: PanelDeps) {
       if (!wasVisible && props.visible && !snap.lastUpdated && !snap.loading) deps.refresh();
     }, [props.visible]);
 
-    // Keyboard: only while the host says the panel is focused. `r` refreshes,
-    // ↑↓ move (windows follow), ← folds / → unfolds the selected section,
-    // return opens the row.
+    // Keyboard: only while the host says the panel is focused. In picker mode
+    // the arrows drive the candidate list and Enter commits; otherwise ↑↓
+    // move (windows follow), ←→ fold, return opens, r refreshes, S picks.
     React.useEffect(() => {
       if (typeof host.onKey !== 'function') return undefined;
       return host.onKey((event: any) => {
         const key = event.key ?? {};
+        if (pickerRef.current.open) {
+          const rows = pickerRef.current.rows;
+          if (key.upArrow) {
+            event.preventDefault();
+            setPickerSel((s: number) => Math.max(0, s - 1));
+            return;
+          }
+          if (key.downArrow) {
+            event.preventDefault();
+            setPickerSel((s: number) => Math.min(Math.max(0, rows.length - 1), s + 1));
+            return;
+          }
+          if (event.input === 'escape' || key.escape) {
+            event.preventDefault();
+            closePicker();
+            return;
+          }
+          if (key.return) {
+            event.preventDefault();
+            const pick = rows[pickerSelRef.current];
+            if (pick) {
+              store.selectRepo(pick.name);
+              closePicker();
+            }
+            return;
+          }
+          return;
+        }
         if (key.upArrow) {
           event.preventDefault();
           setSel((s: number) => Math.max(0, s - 1));
@@ -258,8 +311,13 @@ export function createPanel(deps: PanelDeps) {
             (d: any) => sel >= d.visOffset && sel < d.visOffset + d.rows.length,
           );
           if (target) {
-            setFold((c: FoldState) => ({ ...c, [target.key]: key.leftArrow ? true : false }));
+            store.toggleFold(target.key);
           }
+          return;
+        }
+        if (event.input === 's' || event.input === 'S') {
+          event.preventDefault();
+          openPicker();
           return;
         }
         if (key.return) {
@@ -282,10 +340,10 @@ export function createPanel(deps: PanelDeps) {
     const line = (children: any[], key: string, extra: any = {}) =>
       h(Box, { key, height: 1, flexShrink: 0, overflow: 'hidden', ...extra }, ...children);
 
-    const sectionHead = (defKey: string, inner: any[]) =>
+    const sectionHead = (defKey: keyof FoldState, inner: any[]) =>
       line(inner, `${defKey}-head`, {
         width,
-        onClick: () => toggleSection(defKey),
+        onClick: () => store.toggleFold(defKey),
         onMouseOver: () => setHover(-1),
         onMouseOut: () => setHover(null),
       });
@@ -327,9 +385,7 @@ export function createPanel(deps: PanelDeps) {
       const comments = item.kind === 'pr' && (item.comments ?? 0) > 0
         ? h(Text, { key: 'cm', dimColor: true }, ` ↩${item.comments}`)
         : null;
-      const aging = item.reason === 'authored' && item.updatedAt
-        ? Math.floor((Date.now() - Date.parse(item.updatedAt)) / 86_400_000)
-        : 0;
+      const aging = item.reason === 'authored' ? relativeDays(item.updatedAt) : 0;
       const agingText = aging >= 1 ? h(Text, { key: 'age', dimColor: true }, ` +${aging}d`) : null;
       return rowLine(absIndex, row,
         h(Box, { key: `in-${absIndex}`, width: Math.max(10, width - 2), flexShrink: 1, overflow: 'hidden' }, [
@@ -343,18 +399,76 @@ export function createPanel(deps: PanelDeps) {
       );
     };
 
+    // Picker mode replaces the body entirely.
+    if (picker.open) {
+      const children: any[] = [];
+      children.push(line([
+        h(Text, { color: 'accent', bold: true }, '⎇ 选择仓库'),
+        picker.loading
+          ? h(Text, { color: 'yellow' }, ' 列出中…')
+          : h(Text, { dimColor: true }, ` ${picker.rows.length}`),
+      ], 'picker-head', { width }));
+      if (picker.error) {
+        children.push(line(
+          [h(Text, { color: 'red', wrap: 'truncate-end' }, `✗ ${picker.error}`)],
+          'picker-error', { width },
+        ));
+      }
+      if (!picker.loading && picker.rows.length === 0 && !picker.error) {
+        children.push(line(
+          [h(Text, { dimColor: true }, '没有找到仓库')],
+          'picker-empty', { width },
+        ));
+      }
+      for (let i = 0; i < picker.rows.length; i++) {
+        const pick = picker.rows[i];
+        const isSel = focused && i === pickerSel;
+        const days = relativeDays(pick.pushedAt);
+        children.push(line(
+          [
+            h(Text, { color: isSel ? 'accent' : undefined }, (isSel ? '❯ ' : '  ')),
+            h(Text, { color: isSel ? 'accent' : undefined }, pick.name),
+            h(Text, { dimColor: true }, days >= 1 ? `  +${days}d` : ''),
+          ],
+          `pick-${i}`, {
+            width,
+            onClick: () => {
+              setPickerSel(i);
+              store.selectRepo(pick.name);
+              closePicker();
+            },
+            onMouseOver: () => setPickerSel(i),
+          },
+        ));
+      }
+      if (showFooter) {
+        children.push(line(
+          [h(Text, { dimColor: true, wrap: 'truncate-end' }, '↑↓ 选择 · Enter 确定 · Esc 取消')],
+          'picker-footer', { width },
+        ));
+      }
+      return h(Box, {
+        flexDirection: 'column',
+        height,
+        width,
+        onWheel: (event: any) => {
+          const delta = scrollRows(event?.deltaY);
+          if (!delta) return;
+          setPickerSel((s: number) => Math.min(Math.max(0, pickerRef.current.rows.length - 1), s + delta));
+        },
+      }, ...children);
+    }
+
     const children: any[] = [];
 
-    // Header — the refresh stamp is absolute (a relative "12s 前" freezes
-    // between renders and lies about staleness).
+    // Header — a persistent red tally (failing repo checks + failed default
+    // branch run) keeps the "something is red" signal alive even when every
+    // section is folded or scrolled away.
+    const redCount = repoPrRows.filter(r => r.pr?.check === 'failing').length
+      + (snap.repoData && runGlyph(snap.repoData.runs[0]).glyph === '✗' ? 1 : 0);
     const updated = snap.lastUpdated
       ? ` ${new Date(snap.lastUpdated).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 刷`
       : '';
-    // A persistent red tally (failing repo checks + failed default branch
-    // run) keeps the "something is red" signal alive even when every section
-    // is folded or scrolled away.
-    const redCount = repoPrRows.filter(r => r.pr?.check === 'failing').length
-      + (snap.repoData && runGlyph(snap.repoData.runs[0]).glyph === '✗' ? 1 : 0);
     children.push(line([
       h(Text, { color: 'accent', bold: true }, '⎇ GitHub'),
       ...(redCount > 0 ? [h(Text, { key: 'red', color: 'red', bold: true }, ` ✗${redCount}`)] : []),
@@ -413,6 +527,32 @@ export function createPanel(deps: PanelDeps) {
       }
     }
 
+    // Discussions
+    if (discRows.length > 0) {
+      const folded = fold.disc;
+      const discNew = newCountOf(discRows);
+      children.push(sectionHead('disc', [
+        h(Text, { bold: true, dimColor: true },
+          `${folded ? '▶' : '▼'} Discussions ${discRows.length}`),
+        ...(discNew > 0 && !folded ? [h(Text, { key: 'new', color: 'cyan' }, ` (+${discNew})`)] : []),
+        ...(folded ? [] : [h(Text, { key: 'range', dimColor: true }, rangeHint(discRows.length, discWin.from, discWin.from + showOf.disc, showOf.disc))]),
+      ]));
+      if (!folded) {
+        const base = prInboxRows.length + issueInboxRows.length;
+        for (let i = 0; i < discWin.rows.length; i++) {
+          const row = discWin.rows[i];
+          const abs = base + discWin.from + i;
+          const d = row.disc!;
+          children.push(rowLine(abs, row,
+            h(Box, { key: `di-${abs}`, width: Math.max(10, width - 2), flexShrink: 1, overflow: 'hidden' }, [
+              h(Text, { key: 'ref', dimColor: true }, `${d.repo}#${d.number} `),
+              h(Text, { key: 'title' }, d.title),
+            ]),
+          ));
+        }
+      }
+    }
+
     // Current repo
     if (hasRepoData) {
       const folded = fold.repo;
@@ -435,7 +575,7 @@ export function createPanel(deps: PanelDeps) {
             'pr-empty', { width },
           ));
         }
-        const base = prInboxRows.length + issueInboxRows.length;
+        const base = prInboxRows.length + issueInboxRows.length + discRows.length;
         for (let j = 0; j < repoWin.rows.length; j++) {
           const row = repoWin.rows[j];
           const abs = base + repoWin.from + j;
@@ -461,7 +601,7 @@ export function createPanel(deps: PanelDeps) {
       }
     } else if (showGuide) {
       children.push(line(
-        [h(Text, { dimColor: true, wrap: 'truncate-end' }, '▼ 当前仓库：未识别（在此目录启动 dsh，或配置 repo: "owner/name"）')],
+        [h(Text, { dimColor: true, wrap: 'truncate-end' }, '▼ 当前仓库：未识别 — 按 S 选择仓库，或配置 repo: "owner/name"')],
         'repo-guide', { width },
       ));
     }
@@ -469,7 +609,7 @@ export function createPanel(deps: PanelDeps) {
     // Footer hint
     if (showFooter) {
       children.push(line(
-        [h(Text, { dimColor: true, wrap: 'truncate-end' }, focused ? '↑↓/滚轮 移动 · Enter 打开 · ←→ 折叠 · R 刷新' : 'Ctrl+B 聚焦后可用键盘')],
+        [h(Text, { dimColor: true, wrap: 'truncate-end' }, focused ? '↑↓/滚轮 移动 · Enter 打开 · ←→ 折叠 · S 选仓 · R 刷新' : 'Ctrl+B 聚焦后可用键盘')],
         'footer', { width },
       ));
     }
@@ -481,8 +621,14 @@ export function createPanel(deps: PanelDeps) {
       onWheel: (event: any) => {
         const delta = scrollRows(event?.deltaY);
         if (!delta) return;
-        setSel((s: number) => Math.min(Math.max(0, rowsRef.current.length - 1), s + delta));
+        setSel((s2: number) => Math.min(Math.max(0, rowsRef.current.length - 1), s2 + delta));
       },
     }, ...children);
   };
+}
+
+/** Stable identity of a row across refreshes: URL plus its last change. */
+function rowKey(row: SelectableRow): string {
+  const at = row.item?.updatedAt ?? row.disc?.updatedAt ?? row.pr?.updatedAt ?? '';
+  return `${row.url ?? ''}|${at}`;
 }
