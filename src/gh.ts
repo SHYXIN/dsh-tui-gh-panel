@@ -441,10 +441,10 @@ export interface RepoListRow {
   pushedAt: string;
 }
 
-export async function fetchRepoList(limit = 20): Promise<RepoListRow[]> {
-  const capped = Math.max(1, Math.min(50, limit));
+export async function fetchRepoList(limit = 500): Promise<RepoListRow[]> {
+  const capped = Math.max(1, Math.min(500, limit));
   const j = await ghJson<Array<Record<string, unknown>>>([
-    'repo', 'list', '--limit', String(capped), '--json', 'nameWithOwner,visibility,isPrivate,pushedAt',
+    'repo', 'list', '--paginate', '--limit', String(capped), '--json', 'nameWithOwner,visibility,isPrivate,pushedAt',
   ]);
   return (j ?? [])
     .map(r => ({
@@ -452,7 +452,8 @@ export async function fetchRepoList(limit = 20): Promise<RepoListRow[]> {
       visibility: String(r.visibility ?? (r.isPrivate ? 'Private' : 'Public')),
       pushedAt: String(r.pushedAt ?? ''),
     }))
-    .filter(r => r.nameWithOwner !== '');
+    .filter(r => r.nameWithOwner !== '')
+    .sort((a, b) => (a.pushedAt < b.pushedAt ? 1 : -1));
 }
 
 export type ErrorKind = 'ratelimit' | 'auth' | 'network' | 'other';

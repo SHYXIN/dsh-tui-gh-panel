@@ -154,7 +154,7 @@ export class GhStore {
       const limit = asNumber(this.config.limit, 30);
       let repoList: RepoListRow[] = this.snapshot.repoList;
       const [freshRepoList, login, inboxResult] = await Promise.all([
-        fetchRepoList(20).catch(() => [] as RepoListRow[]),
+        fetchRepoList().catch(() => [] as RepoListRow[]),
         ghLogin(),
         fetchInbox(limit).catch(e => {
           throw new Error(`${messageOfExport(e)}（gh 需已安装并登录：gh auth status）`);
