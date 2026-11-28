@@ -1,9 +1,10 @@
 /**
  * gh-panel — a read-only GitHub inbox side panel for dsh-TUI.
  *
- * Activation is feature-detected and fail-open: no `ctx.tuiPanels`, no `gh`
- * CLI, or a failed registration degrades to a log line instead of failing the
- * plugin, because the host disables a panel after three consecutive crashes.
+ * Activation is feature-detected and fail-open: no `ctx.inject`, no
+ * `tuiPanels` service, or a failed registration degrades to a log line
+ * instead of failing the plugin, because the host disables a panel after
+ * three consecutive crashes.
  */
 
 import Schema from '@deepseek-ai/schemastery';
@@ -33,49 +34,59 @@ export const Config = Schema.object({
 
 export function apply(ctx: any, config: any): void {
   const logger = ctx?.logger;
-  const panels = ctx?.tuiPanels;
-  if (!panels || typeof panels.register !== 'function') {
-    logger?.warn?.('gh-panel: ctx.tuiPanels unavailable — dsh-tui host without the panel seam; idling.');
+  if (typeof ctx?.inject !== 'function') {
+    logger?.warn?.('gh-panel: ctx.inject unavailable — host without service injection; idling.');
     return;
   }
 
-  const store = new GhStore(config ?? {});
-  const deps = {
-    store,
-    openUrl: (url: string) => openInBrowser(url),
-    refresh: () => {
-      void store.refresh();
-    },
-  };
-
-  try {
-    const component = createPanel(deps);
-    const dispose = panels.register({
-      apiVersion: 1,
-      id: 'inbox',
-      title: 'GitHub',
-      icon: '⎇',
-      component,
-    });
-    if (typeof dispose === 'function') {
-      ctx.on('dispose', () => dispose());
+  // cordis access control: reading ctx.tuiPanels directly throws
+  // "cannot get property without inject". The injected callback both grants
+  // access and defers activation until the side-panel runtime has mounted.
+  ctx.inject(['tuiPanels'], (host: any) => {
+    const panels = host?.tuiPanels;
+    if (!panels || typeof panels.register !== 'function') {
+      logger?.warn?.('gh-panel: tuiPanels unavailable after inject — idling.');
+      return;
     }
-  } catch (error) {
-    logger?.warn?.(`gh-panel: panel registration failed: ${error instanceof Error ? error.message : String(error)}`);
-    return;
-  }
 
-  const intervalSec = Math.max(MIN_INTERVAL_SEC, Number(config?.intervalSec) || 60);
-  if (config?.pollEnabled !== false) {
-    const timer =
-      typeof ctx.setInterval === 'function'
-        ? ctx.setInterval(() => void store.refresh(), intervalSec * 1000)
-        : setInterval(() => void store.refresh(), intervalSec * 1000);
-    if (typeof ctx.setInterval !== 'function' && typeof timer === 'object' && timer !== null) {
-      ctx.on('dispose', () => clearInterval(timer as unknown as ReturnType<typeof setInterval>));
+    const store = new GhStore(config ?? {});
+    const deps = {
+      store,
+      openUrl: (url: string) => openInBrowser(url),
+      refresh: () => {
+        void store.refresh();
+      },
+    };
+
+    try {
+      const component = createPanel(deps);
+      const dispose = panels.register({
+        apiVersion: 1,
+        id: 'inbox',
+        title: 'GitHub',
+        icon: '⎇',
+        component,
+      });
+      if (typeof dispose === 'function') {
+        host.on('dispose', () => dispose());
+      }
+    } catch (error) {
+      logger?.warn?.(`gh-panel: panel registration failed: ${error instanceof Error ? error.message : String(error)}`);
+      return;
     }
-  }
 
-  // Initial fetch at activation so the first open has data.
-  void store.refresh();
+    const intervalSec = Math.max(MIN_INTERVAL_SEC, Number(config?.intervalSec) || 60);
+    if (config?.pollEnabled !== false) {
+      const timer =
+        typeof host.setInterval === 'function'
+          ? host.setInterval(() => void store.refresh(), intervalSec * 1000)
+          : setInterval(() => void store.refresh(), intervalSec * 1000);
+      if (typeof host.setInterval !== 'function' && typeof timer === 'object' && timer !== null) {
+        host.on('dispose', () => clearInterval(timer as unknown as ReturnType<typeof setInterval>));
+      }
+    }
+
+    // Initial fetch so the first open has data.
+    void store.refresh();
+  });
 }

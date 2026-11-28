@@ -1,9 +1,10 @@
 /**
  * gh-panel — a read-only GitHub inbox side panel for dsh-TUI.
  *
- * Activation is feature-detected and fail-open: no `ctx.tuiPanels`, no `gh`
- * CLI, or a failed registration degrades to a log line instead of failing the
- * plugin, because the host disables a panel after three consecutive crashes.
+ * Activation is feature-detected and fail-open: no `ctx.inject`, no
+ * `tuiPanels` service, or a failed registration degrades to a log line
+ * instead of failing the plugin, because the host disables a panel after
+ * three consecutive crashes.
  */
 import Schema from '@deepseek-ai/schemastery';
 export declare const name = "gh-panel";
