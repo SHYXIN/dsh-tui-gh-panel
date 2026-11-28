@@ -63,7 +63,7 @@ function buildAllRows(snap: Snapshot, filterText: string): Row[] {
     for (const pr of snap.repoData.prs) rows.push({ url: pr.url, kind: 'repo', pr });
   }
   for (const r of snap.repoList) {
-    rows.push({ url: `https://github.com/${r.nameWithOwner}`, kind: 'repos', repoList: r });
+    if (match(r.nameWithOwner)) rows.push({ url: `https://github.com/${r.nameWithOwner}`, kind: 'repos', repoList: r });
   }
   return rows;
 }
