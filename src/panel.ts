@@ -467,7 +467,7 @@ export function createPanel(deps: PanelDeps) {
       // cleanly at its own edge instead of shearing mid-glyph.
       return rowLine(absIndex, row, () =>
         h(Box, { key: `in-${absIndex}`, width: Math.max(10, width - 2), flexShrink: 1, overflow: 'hidden' }, [
-          h(Text, { key: 'tag', dimColor: rowColor ? undefined : true }, `[${tagGlyphOf(item)}] `),
+          h(Text, { key: 'tag', dimColor: rowColor ? undefined : true }, `${tagGlyphOf(item)} `),
           h(Text, { key: 'ref', dimColor: rowColor ? undefined : true, color: rowColor }, `${item.repo}#${item.number} `),
           h(Box, { key: 'tw', flexGrow: 1, height: 1, overflow: 'hidden' },
             h(Text, { key: 'title', color: rowColor, wrap: 'truncate-end' }, item.title)),
@@ -583,7 +583,7 @@ export function createPanel(deps: PanelDeps) {
       const folded = fold.pr;
       const prNew = newCountOf(prInboxRows);
       children.push(sectionHead('pr', folded, [
-        h(Text, { bold: true, dimColor: true }, `${folded ? '▶' : '▼'} PR ${prInboxRows.length}`),
+        h(Text, { bold: true }, `${folded ? '▶' : '▼'} PR ${prInboxRows.length}`),
         ...(prNew > 0 ? [h(Text, { key: 'new', color: SEM.isNew }, ` (+${prNew})`)] : []),
         ...(folded ? [] : [h(Text, { key: 'range', dimColor: true }, rangeHint(prInboxRows.length, prWin.from, prWin.from + showOf.pr, showOf.pr))]),
       ]));
@@ -610,7 +610,7 @@ export function createPanel(deps: PanelDeps) {
       const folded = fold.issue;
       const issueNew = newCountOf(issueInboxRows);
       children.push(sectionHead('issue', folded, [
-        h(Text, { bold: true, dimColor: true }, `${folded ? '▶' : '▼'} Issue ${issueInboxRows.length}`),
+        h(Text, { bold: true }, `${folded ? '▶' : '▼'} Issue ${issueInboxRows.length}`),
         ...(issueNew > 0 ? [h(Text, { key: 'new', color: SEM.isNew }, ` (+${issueNew})`)] : []),
         ...(folded ? [] : [h(Text, { key: 'range', dimColor: true }, rangeHint(issueInboxRows.length, issueWin.from, issueWin.from + showOf.issue, showOf.issue))]),
       ]));
@@ -627,7 +627,7 @@ export function createPanel(deps: PanelDeps) {
       const folded = fold.disc;
       const discNew = newCountOf(discRows);
       children.push(sectionHead('disc', folded, [
-        h(Text, { bold: true, dimColor: true }, `${folded ? '▶' : '▼'} Discussions ${discRows.length}`),
+        h(Text, { bold: true }, `${folded ? '▶' : '▼'} Discussions ${discRows.length}`),
         ...(discNew > 0 ? [h(Text, { key: 'new', color: SEM.isNew }, ` (+${discNew})`)] : []),
         ...(folded ? [] : [h(Text, { key: 'range', dimColor: true }, rangeHint(discRows.length, discWin.from, discWin.from + showOf.disc, showOf.disc))]),
       ]));
@@ -656,7 +656,7 @@ export function createPanel(deps: PanelDeps) {
       const g = runGlyph(last);
       const repoNew = newCountOf(repoPrRows);
       children.push(sectionHead('repo', folded, [
-        h(Text, { bold: true, dimColor: true }, `${folded ? '▶' : '▼'} ${rd.repo}`),
+        h(Text, { bold: true }, `${folded ? '▶' : '▼'} ${rd.repo}`),
         h(Text, { color: g.color }, ` ${g.glyph} CI`),
         h(Text, { dimColor: true }, last ? ` ${last.workflowName}` : ''),
         h(Text, { dimColor: true }, ` · PR ${repoPrRows.length}`),
