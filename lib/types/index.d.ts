@@ -15,13 +15,9 @@ export declare const name = "gh-panel";
  */
 export declare const inject: string[];
 export declare const Config: Schema<Schemastery.ObjectS<{
-    intervalSec: Schema<number, number>;
-    pollEnabled: Schema<boolean, boolean>;
     repo: Schema<string, string>;
     limit: Schema<number, number>;
 }>, Schemastery.ObjectT<{
-    intervalSec: Schema<number, number>;
-    pollEnabled: Schema<boolean, boolean>;
     repo: Schema<string, string>;
     limit: Schema<number, number>;
 }>>;

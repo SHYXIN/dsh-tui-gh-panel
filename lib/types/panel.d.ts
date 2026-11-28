@@ -18,8 +18,6 @@ export interface PanelDeps {
     store: GhStore;
     openUrl: (url: string) => void;
     refresh: () => void;
-    /** Panel-column visibility, so polling can slow down while hidden. */
-    setVisible?: (v: boolean) => void;
 }
 export declare function createPanel(deps: PanelDeps): (props: any) => any;
 //# sourceMappingURL=panel.d.ts.map

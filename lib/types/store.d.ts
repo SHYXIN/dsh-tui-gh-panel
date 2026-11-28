@@ -17,18 +17,20 @@ export interface StoreConfig {
     repo?: unknown;
     limit?: unknown;
 }
+export interface FoldState {
+    pr: boolean;
+    issue: boolean;
+    disc: boolean;
+    repo: boolean;
+}
 export interface RepoPick {
     name: string;
     pushedAt: string;
 }
 export declare class GhStore {
     snapshot: Snapshot;
-    /** Whether the panel column currently shows this panel (drives tick gap). */
-    visible: boolean;
     private listeners;
     private inflight;
-    private backoffUntil;
-    private lastRefreshAt;
     private stateRepo;
     private config;
     constructor(config: StoreConfig);
@@ -38,14 +40,17 @@ export declare class GhStore {
     subscribe: (listener: () => void) => (() => void);
     getSnapshot: () => Snapshot;
     private set;
+    /** Fold toggle; persisted so the layout survives restarts. Number-key
+     * addressing (1-4) keeps folded sections reachable from the keyboard. */
+    toggleFold(key: keyof FoldState): void;
+    collapseAll(): void;
+    expandAll(): void;
     /** Pick the repo section's target; persisted, and `repo:` config outranks it. */
     selectRepo(name: string | null): void;
     /** Picker candidates: the account's own repos, most recent push first. */
     repoCandidates(): Promise<RepoPick[]>;
     /** The section target: config override, then the picked repo, then cwd. */
     private resolveRepo;
-    /** Called by the activation timer; gaps stretch 3× while the panel is hidden. */
-    maybeTick(intervalSec: number): void;
-    refresh(force?: boolean): Promise<void>;
+    refresh(): Promise<void>;
 }
 //# sourceMappingURL=store.d.ts.map

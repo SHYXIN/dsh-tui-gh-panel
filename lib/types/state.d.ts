@@ -6,6 +6,12 @@
  */
 export interface GhPanelState {
     repo?: string | null;
+    fold?: {
+        pr: boolean;
+        issue: boolean;
+        disc: boolean;
+        repo: boolean;
+    };
 }
 export declare function stateFilePath(): string;
 export declare function loadState(): Promise<GhPanelState>;

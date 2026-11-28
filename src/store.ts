@@ -24,6 +24,13 @@ export interface StoreConfig {
   limit?: unknown;
 }
 
+export interface FoldState {
+  pr: boolean;
+  issue: boolean;
+  disc: boolean;
+  repo: boolean;
+}
+
 export interface RepoPick {
   name: string;
   pushedAt: string;
@@ -40,21 +47,15 @@ function asRepo(value: unknown): string | null {
 
 const EMPTY: Snapshot = {
   inbox: [], discussions: [], login: null, repo: null, repoData: null,
+  fold: { pr: false, issue: false, disc: false, repo: false },
   lastUpdated: null, loading: false, error: null,
 };
-
-const RATE_LIMIT_BACKOFF_MS = 180_000;
-const HARD_RATE_LIMIT_BACKOFF_MS = 300_000;
 
 export class GhStore {
   snapshot: Snapshot = { ...EMPTY };
 
-  /** Whether the panel column currently shows this panel (drives tick gap). */
-  visible = true;
   private listeners = new Set<() => void>();
   private inflight = false;
-  private backoffUntil = 0;
-  private lastRefreshAt = 0;
   private stateRepo: string | null = null;
   private config: StoreConfig;
 
@@ -66,10 +67,21 @@ export class GhStore {
   async prime(): Promise<void> {
     const state = await loadState();
     this.stateRepo = asRepo(state.repo);
+    if (state.fold && typeof state.fold === 'object') {
+      this.set({
+        fold: {
+          pr: state.fold.pr === true,
+          issue: state.fold.issue === true,
+          disc: state.fold.disc === true,
+          repo: state.fold.repo === true,
+        },
+      });
+    }
   }
 
   setVisible(v: boolean): void {
-    this.visible = v;
+    // kept as a no-op for panel-deps compatibility; there is no polling to
+    // slow down anymore — refresh happens on activation and on `R`.
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -86,11 +98,31 @@ export class GhStore {
     this.listeners.forEach(l => l());
   }
 
+  /** Fold toggle; persisted so the layout survives restarts. Number-key
+   * addressing (1-4) keeps folded sections reachable from the keyboard. */
+  toggleFold(key: keyof FoldState): void {
+    const fold = { ...this.snapshot.fold, [key]: !this.snapshot.fold[key] };
+    this.set({ fold });
+    void saveState({ fold });
+  }
+
+  collapseAll(): void {
+    const fold = { pr: true, issue: true, disc: true, repo: true };
+    this.set({ fold });
+    void saveState({ fold });
+  }
+
+  expandAll(): void {
+    const fold = { pr: false, issue: false, disc: false, repo: false };
+    this.set({ fold });
+    void saveState({ fold });
+  }
+
   /** Pick the repo section's target; persisted, and `repo:` config outranks it. */
   selectRepo(name: string | null): void {
     this.stateRepo = name;
     void saveState({ repo: name });
-    void this.refresh(true);
+    void this.refresh();
   }
 
   /** Picker candidates: the account's own repos, most recent push first. */
@@ -103,19 +135,9 @@ export class GhStore {
     return asRepo(this.config.repo) ?? this.stateRepo ?? detectRepo();
   }
 
-  /** Called by the activation timer; gaps stretch 3× while the panel is hidden. */
-  maybeTick(intervalSec: number): void {
-    const base = Math.max(1, intervalSec) * 1000;
-    const gap = this.visible ? base : base * 3;
-    if (Date.now() - this.lastRefreshAt < gap) return;
-    void this.refresh();
-  }
-
-  async refresh(force = false): Promise<void> {
+  async refresh(): Promise<void> {
     if (this.inflight) return;
-    if (!force && Date.now() < this.backoffUntil) return;
     this.inflight = true;
-    this.lastRefreshAt = Date.now();
     this.set({ loading: true, error: null });
     try {
       if (!(await ghAvailable())) {
@@ -161,10 +183,9 @@ export class GhStore {
       if (repoError && discError) error = `${repoError}；${discError}`;
       else error = repoError ?? discError;
       if (rateLimited) {
-        this.backoffUntil = Date.now() + RATE_LIMIT_BACKOFF_MS;
-        error = `${error ? `${error}；` : ''}GitHub 搜索限流：暂停轮询 3 分钟，缺失的分组下轮自动补齐`;
+        error = `${error ? `${error}；` : ''}GitHub 搜索限流：部分分组本轮缺失（按 R 重试）`;
       } else if (failedBuckets > 0) {
-        error = `${error ? `${error}；` : ''}${failedBuckets} 个搜索分组本轮失败，下轮自动重试`;
+        error = `${error ? `${error}；` : ''}${failedBuckets} 个搜索分组本轮失败（按 R 重试）`;
       }
 
       this.set({
@@ -177,10 +198,9 @@ export class GhStore {
       const msg = messageOfExport(e);
       const kind = classifyError(msg);
       if (kind === 'ratelimit') {
-        this.backoffUntil = Date.now() + HARD_RATE_LIMIT_BACKOFF_MS;
         this.set({
           loading: false,
-          error: `GitHub 限流：暂停轮询 5 分钟后自动恢复（${msg}）`,
+          error: `GitHub 限流：等几分钟再按 R 重试（${msg}）`,
           lastUpdated: new Date().toISOString(),
         });
       } else if (kind === 'auth') {
