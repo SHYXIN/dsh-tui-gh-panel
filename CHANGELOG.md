@@ -1,9 +1,28 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
+## [Unreleased]
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+### Added
+
+- Section folding returns with safe addressing: click the section header or
+  press `1`-`4` to toggle PR / Issue / Discussions / repo, `a` to collapse
+  all / expand all. Folded sections yield their row budget; the layout is
+  persisted in `~/.dsh-tui/gh-panel.json`.
+- Row tail alignment: every inbox row shows `+Nd` (days since last activity),
+  and titles truncate cleanly inside their own box so the trailing badges,
+  comment counts and aging stamps never shear mid-glyph.
+
+### Changed
+
+- **No polling.** Refresh happens at activation and on `R` only — the panel
+  is a quiet mirror the user drives. `intervalSec` / `pollEnabled` config
+  keys are removed.
+- Selection highlight is a full-row accent instead of a cursor-only marker.
+
+### Fixed
+
+- `←`/`→` folding removed: a folded section was unreachable from the
+  keyboard, so it could never be unfolded again.
 
 ## [1.1.0] - 2026-11-28
 

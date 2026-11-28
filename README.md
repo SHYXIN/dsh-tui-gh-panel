@@ -38,11 +38,11 @@ dsh plugin --profile dsh-tui add link:$PWD
 ```yaml
 - id: gh-panel
   config:
-    intervalSec: 60    # 轮询间隔（下限 15s）
-    pollEnabled: true  # false 时只在打开面板 / 按 R 时刷新
-    repo: ''           # 强制指定 owner/name，覆盖自动识别
-    limit: 30          # 每个搜索桶的最大行数（收件箱上限 50，仓库 PR 上限 20）
+    repo: ''    # 强制指定 owner/name，覆盖自动识别与面板内选仓
+    limit: 30   # 每个搜索桶的最大行数（收件箱上限 50，仓库 PR 上限 20）
 ```
+
+刷新不轮询：无 interval 类配置——启动刷一次，之后按 `R`。
 
 ## 键位（面板聚焦时）
 
@@ -50,9 +50,10 @@ dsh plugin --profile dsh-tui add link:$PWD
 | --- | --- |
 | `↑` / `↓` / 滚轮 | 移动选择 |
 | `Enter` | 系统浏览器打开选中条目 |
-| `←` / `→` | 折叠 / 展开选择所在段（也可点段标题） |
+| `1` / `2` / `3` / `4` | 折叠/展开 PR / Issue / Discussions / 当前仓库（点段标题同效） |
+| `a` | 全部收起 ↔ 全部展开 |
 | `S` | 选择「当前仓库」（列出你最近活跃的仓库） |
-| `R` | 立即刷新 |
+| `R` | 立即刷新（唯一的刷新方式，无后台轮询） |
 
 ## 兼容矩阵
 
