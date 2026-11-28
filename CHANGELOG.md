@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.2.0] - 2026-11-28
 
 ### Added
 
@@ -15,6 +15,8 @@
 - Row tail alignment: every inbox row shows `+Nd` (days since last activity),
   and titles truncate cleanly inside their own box so the trailing badges,
   comment counts and aging stamps never shear mid-glyph.
+- Repo picker upgrades: 30 candidates with **type-to-filter**, and the repo
+  section header opens `github.com/{owner}/{name}` on click (`↗`).
 
 ### Changed
 
@@ -22,6 +24,10 @@
   is a quiet mirror the user drives. `intervalSec` / `pollEnabled` config
   keys are removed.
 - Selection highlight is a full-row accent instead of a cursor-only marker.
+- Semantic color palette (`semantics.ts`): one color, one meaning — cyan is
+  "changed since last visit" only, green/red/yellow are states only, section
+  headers are bold white.
+- Punctuation unified to half-width in range hints.
 
 ### Fixed
 
