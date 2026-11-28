@@ -12,12 +12,14 @@ import { execFile, execFileSync } from 'node:child_process';
 
 export interface InboxItem {
   kind: 'pr' | 'issue';
-  reason: 'assigned' | 'mentioned' | 'authored';
+  reason: 'assigned' | 'mentioned' | 'authored' | 'review-requested';
   repo: string;
   number: number;
   title: string;
   url: string;
   updatedAt: string;
+  reviewDecision?: string | null;
+  comments?: number;
 }
 
 export interface RepoPr {
@@ -27,6 +29,10 @@ export interface RepoPr {
   url: string;
   updatedAt: string;
   check: 'passing' | 'failing' | 'pending' | null;
+  checkName: string | null;
+  reviewDecision: string | null;
+  mergeState: string | null;
+  comments: number;
 }
 
 export interface CiRun {
@@ -94,6 +100,8 @@ type SearchHit = {
   url?: unknown;
   updatedAt?: unknown;
   repository?: unknown;
+  reviewDecision?: unknown;
+  comments?: unknown;
 };
 
 function normalizeHit(hit: SearchHit, kind: InboxItem['kind'], reason: InboxItem['reason']): InboxItem | null {
@@ -101,6 +109,7 @@ function normalizeHit(hit: SearchHit, kind: InboxItem['kind'], reason: InboxItem
   const number = typeof hit.number === 'number' ? hit.number : Number(hit.number);
   const title = typeof hit.title === 'string' ? hit.title : '';
   if (!url || !Number.isFinite(number) || !title) return null;
+  const comments = Number(hit.comments);
   return {
     kind,
     reason,
@@ -109,45 +118,53 @@ function normalizeHit(hit: SearchHit, kind: InboxItem['kind'], reason: InboxItem
     title,
     url,
     updatedAt: typeof hit.updatedAt === 'string' ? hit.updatedAt : '',
+    reviewDecision: typeof hit.reviewDecision === 'string' ? hit.reviewDecision : null,
+    comments: Number.isFinite(comments) ? comments : 0,
   };
 }
 
-const GH_JSON_LIMIT_FIELDS = 'number,title,url,updatedAt,repository';
+const PR_FIELDS = 'number,title,url,updatedAt,repository,author,reviewDecision,comments';
+const ISSUE_FIELDS = 'number,title,url,updatedAt,repository';
 
 /**
- * Global inbox: open PRs/issues assigned to the logged-in account, open items
- * it authored (most repos never auto-assign the author, but authored work is
- * exactly what the inbox is for), and open issues mentioning it. The five
- * searches run through `allSettled` so an old gh without one flag still
- * yields the other buckets.
+ * Global inbox: open PRs/issues in one of four relations to the logged-in
+ * account — review-requested (someone waits on your review), assigned,
+ * authored, mentioned. Six searches run through `allSettled` so an old gh
+ * missing one flag still yields the other buckets; at the default 60s
+ * cadence six search calls sit comfortably inside the 30/min search budget.
  */
 export async function fetchInbox(limit: number): Promise<InboxItem[]> {
   const capped = Math.max(1, Math.min(50, Math.floor(limit) || 30));
   const searches: Array<{ kind: InboxItem['kind']; reason: InboxItem['reason']; args: string[] }> = [
     {
       kind: 'pr',
+      reason: 'review-requested',
+      args: ['search', 'prs', '--review-requested', '@me', '--state', 'open', '--json', PR_FIELDS, '--limit', String(capped)],
+    },
+    {
+      kind: 'pr',
       reason: 'assigned',
-      args: ['search', 'prs', '--assignee', '@me', '--state', 'open', '--json', GH_JSON_LIMIT_FIELDS, '--limit', String(capped)],
+      args: ['search', 'prs', '--assignee', '@me', '--state', 'open', '--json', PR_FIELDS, '--limit', String(capped)],
     },
     {
       kind: 'issue',
       reason: 'assigned',
-      args: ['search', 'issues', '--assignee', '@me', '--state', 'open', '--json', GH_JSON_LIMIT_FIELDS, '--limit', String(capped)],
+      args: ['search', 'issues', '--assignee', '@me', '--state', 'open', '--json', ISSUE_FIELDS, '--limit', String(capped)],
     },
     {
       kind: 'pr',
       reason: 'authored',
-      args: ['search', 'prs', '--author', '@me', '--state', 'open', '--json', GH_JSON_LIMIT_FIELDS, '--limit', String(capped)],
+      args: ['search', 'prs', '--author', '@me', '--state', 'open', '--json', PR_FIELDS, '--limit', String(capped)],
     },
     {
       kind: 'issue',
       reason: 'authored',
-      args: ['search', 'issues', '--author', '@me', '--state', 'open', '--json', GH_JSON_LIMIT_FIELDS, '--limit', String(capped)],
+      args: ['search', 'issues', '--author', '@me', '--state', 'open', '--json', ISSUE_FIELDS, '--limit', String(capped)],
     },
     {
       kind: 'issue',
       reason: 'mentioned',
-      args: ['search', 'issues', '--mentioned', '@me', '--state', 'open', '--json', GH_JSON_LIMIT_FIELDS, '--limit', String(capped)],
+      args: ['search', 'issues', '--mentioned', '@me', '--state', 'open', '--json', ISSUE_FIELDS, '--limit', String(capped)],
     },
   ];
 
@@ -175,7 +192,10 @@ export async function fetchInbox(limit: number): Promise<InboxItem[]> {
 }
 
 function rankOf(item: InboxItem): number {
-  const base = item.reason === 'assigned' ? 0 : item.reason === 'authored' ? 2 : 4;
+  const base = item.reason === 'review-requested' ? 0
+    : item.reason === 'assigned' ? 2
+      : item.reason === 'authored' ? 4
+        : 6;
   return base + (item.kind === 'pr' ? 0 : 1);
 }
 
@@ -206,17 +226,30 @@ export function repoFromUrl(url: string): string | null {
   return null;
 }
 
-type RollupEntry = { state?: unknown; status?: unknown; conclusion?: unknown };
+type RollupEntry = { state?: unknown; status?: unknown; conclusion?: unknown; name?: unknown; context?: unknown };
 
-export function checkOf(rollup: unknown): RepoPr['check'] {
-  if (!Array.isArray(rollup) || rollup.length === 0) return null;
+/**
+ * Collapse a mixed statusCheckRollup to the worst state, keeping the name of
+ * the first failing check so the panel can answer "which one is red".
+ */
+export function checkSummary(rollup: unknown): { check: RepoPr['check']; checkName: string | null } {
+  if (!Array.isArray(rollup) || rollup.length === 0) return { check: null, checkName: null };
   let worst: RepoPr['check'] = 'passing';
+  let pendingName: string | null = null;
   for (const entry of rollup as RollupEntry[]) {
     const s = String(entry?.conclusion ?? entry?.state ?? entry?.status ?? '').toUpperCase();
-    if (/FAIL|ERROR|CANCELLED|TIMED/.test(s)) return 'failing';
-    if (/PENDING|IN_PROGRESS|QUEUED|EXPECTED|STARTED|RUNNING/.test(s)) worst = worst === 'passing' ? 'pending' : worst;
+    const label = typeof entry?.name === 'string' && entry.name.trim() !== '' ? entry.name
+      : typeof entry?.context === 'string' && entry.context.trim() !== '' ? entry.context
+        : null;
+    if (/FAIL|ERROR|CANCELLED|TIMED/.test(s)) {
+      return { check: 'failing', checkName: label };
+    }
+    if (/PENDING|IN_PROGRESS|QUEUED|EXPECTED|STARTED|RUNNING/.test(s) && worst === 'passing') {
+      worst = 'pending';
+      pendingName = label;
+    }
   }
-  return worst;
+  return { check: worst, checkName: worst === 'pending' ? pendingName : null };
 }
 
 /** Per-PR checks plus a default-branch workflow summary for the detected repo. */
@@ -230,7 +263,7 @@ export async function fetchRepoData(repo: string, limit: number): Promise<RepoDa
   const [prsResult, runsResult] = await Promise.allSettled([
     ghJson<Record<string, unknown>[]>([
       'pr', 'list', '-R', repo, '--state', 'open', '--limit', String(capped),
-      '--json', 'number,title,headRefName,url,updatedAt,statusCheckRollup',
+      '--json', 'number,title,headRefName,url,updatedAt,statusCheckRollup,reviewDecision,mergeStateStatus,comments',
     ]),
     ghJson<Record<string, unknown>[]>([
       'run', 'list', '-R', repo, '--branch', branch, '--limit', '3',
@@ -239,14 +272,22 @@ export async function fetchRepoData(repo: string, limit: number): Promise<RepoDa
   ]);
 
   const prs: RepoPr[] = prsResult.status === 'fulfilled'
-    ? (prsResult.value ?? []).map(p => ({
-        number: Number(p.number),
-        title: String(p.title ?? ''),
-        headRefName: String(p.headRefName ?? ''),
-        url: String(p.url ?? ''),
-        updatedAt: String(p.updatedAt ?? ''),
-        check: checkOf(p.statusCheckRollup),
-      })).filter(p => Number.isFinite(p.number) && p.title)
+    ? (prsResult.value ?? []).map(p => {
+        const summary = checkSummary(p.statusCheckRollup);
+        const comments = Number(p.comments);
+        return {
+          number: Number(p.number),
+          title: String(p.title ?? ''),
+          headRefName: String(p.headRefName ?? ''),
+          url: String(p.url ?? ''),
+          updatedAt: String(p.updatedAt ?? ''),
+          check: summary.check,
+          checkName: summary.checkName,
+          reviewDecision: typeof p.reviewDecision === 'string' ? p.reviewDecision : null,
+          mergeState: typeof p.mergeStateStatus === 'string' ? p.mergeStateStatus : null,
+          comments: Number.isFinite(comments) ? comments : 0,
+        };
+      }).filter(p => Number.isFinite(p.number) && p.title)
       .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
     : [];
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { repoFromUrl, normalizeRepository, checkOf } from '../lib/types/gh.js';
+import { repoFromUrl, normalizeRepository, checkSummary } from '../lib/types/gh.js';
 
 test('repoFromUrl parses https / ssh urls and strips .git', () => {
   assert.equal(repoFromUrl('https://github.com/SHYXIN/dsh-tui-gh-panel.git'), 'SHYXIN/dsh-tui-gh-panel');
@@ -20,12 +20,12 @@ test('normalizeRepository accepts the object and string shapes gh shipped', () =
   assert.equal(normalizeRepository({ unrelated: true }), '');
 });
 
-test('checkOf collapses a mixed statusCheckRollup to the worst state', () => {
-  assert.equal(checkOf([]), null);
-  assert.equal(checkOf(undefined), null);
-  assert.equal(checkOf([{ state: 'SUCCESS' }, { state: 'SUCCESS' }]), 'passing');
-  assert.equal(checkOf([{ state: 'SUCCESS' }, { conclusion: 'FAILURE' }]), 'failing');
-  assert.equal(checkOf([{ state: 'IN_PROGRESS' }, { state: 'SUCCESS' }]), 'pending');
-  assert.equal(checkOf([{ status: 'completed', conclusion: 'TIMED_OUT' }]), 'failing');
-  assert.equal(checkOf([{ state: 'SUCCESS' }, { state: 'ERROR' }]), 'failing');
+test('checkSummary collapses a mixed statusCheckRollup, keeping the failing name', () => {
+  assert.deepEqual(checkSummary([]), { check: null, checkName: null });
+  assert.deepEqual(checkSummary(undefined), { check: null, checkName: null });
+  assert.deepEqual(checkSummary([{ state: 'SUCCESS' }, { state: 'SUCCESS' }]), { check: 'passing', checkName: null });
+  assert.deepEqual(checkSummary([{ state: 'SUCCESS' }, { conclusion: 'FAILURE', name: 'ci-lint' }]), { check: 'failing', checkName: 'ci-lint' });
+  assert.equal(checkSummary([{ state: 'IN_PROGRESS' }, { state: 'SUCCESS' }]).check, 'pending');
+  assert.deepEqual(checkSummary([{ status: 'completed', conclusion: 'TIMED_OUT', context: 'e2e' }]), { check: 'failing', checkName: 'e2e' });
+  assert.equal(checkSummary([{ state: 'SUCCESS' }, { state: 'ERROR' }]).check, 'failing');
 });
