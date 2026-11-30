@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0] - 2026-11-30
+
+### Added
+
+- 仓库速览段新增 **Starred 子区**：GraphQL `viewer.starredRepositories` 拉取你 star 过的仓库（服务端按星标时间倒序），行首 `★`、紧随自有仓库之后；共用折叠（`fold.repos`，无新折叠键）、`f` 过滤、`(+n)` 变化标记与段窗口，段标题显示 `仓库 N ★M`。REST `user/starred` 在部分 API 部署上 404，故走与 Discussions 相同的 GraphQL 通路。
+- Starred 归一化兼容 `starredRepositories` 边（`{ starredAt, node }`）与裸 node 两种形状，`visibility`/`isPrivate` 字段漂移一并防御（进快照单测）。
+
 ## [1.3.0] - 2026-11-28
 
 ### Added

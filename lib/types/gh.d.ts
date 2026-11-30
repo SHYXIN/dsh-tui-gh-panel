@@ -48,6 +48,7 @@ export interface Snapshot {
     inbox: InboxItem[];
     discussions: DiscussionItem[];
     repoList: RepoListRow[];
+    starredList: StarredRow[];
     login: string | null;
     fold: {
         pr: boolean;
@@ -114,7 +115,25 @@ export interface RepoListRow {
     visibility: string;
     pushedAt: string;
 }
+export interface StarredRow {
+    nameWithOwner: string;
+    visibility: string;
+    starredAt: string;
+}
 export declare function fetchRepoList(limit?: number): Promise<RepoListRow[]>;
+/**
+ * Normalize one edge of `viewer.starredRepositories`. GraphQL ships
+ * `{ starredAt, node: {…} }` edges; a bare node object is accepted too, and
+ * the visibility/isPrivate drift is normalized to the RepoListRow style.
+ */
+export declare function normalizeStarredEdge(edge: unknown): StarredRow | null;
+/**
+ * Repos starred by the logged-in account, most recently starred first.
+ * GraphQL (the same route as Discussions) because the REST
+ * `user/starred` route answers 404 on some API deployments; `orderBy
+ * STARRED_AT DESC` sorts server-side.
+ */
+export declare function fetchStarredList(limit?: number): Promise<StarredRow[]>;
 export type ErrorKind = 'ratelimit' | 'auth' | 'network' | 'other';
 /** Classify a gh failure so the panel can tell the user what to DO about it. */
 export declare function classifyError(message: string): ErrorKind;

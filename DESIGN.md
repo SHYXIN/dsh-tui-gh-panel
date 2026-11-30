@@ -43,6 +43,10 @@
 - **面板内复制链接：等宿主**。侧栏整列 noSelect，「复制能力位」宿主另议。
 - **接缝实验性**：非待办；以 README 兼容矩阵跟随宿主版本冒烟。
 
+## 增量共识（2026-11-30）
+
+- **Starred 子区（v1.4.0）**：仓库速览段内新增 starred 行组——GraphQL `viewer.starredRepositories`（`orderBy STARRED_AT DESC`，单页 `first≤100`，与 Discussions 同通路；REST `user/starred` 在部分部署上 404，弃用）按星标时间倒序，行首 `★`（dimColor，不占语义色预算），紧随自有仓库之后；与自有仓库共用 `fold.repos`（无新折叠键、`1`-`4` 键位不变）、`f` 过滤、`(+n)` 变化标记与段窗口，段标题计 `仓库 N ★M`。不做成第五段：收件箱语义（在途工作）不该被收藏稀释。已知限制：仅最近 100 个 star，无翻页。
+
 ## 术语与关系
 
 领域词汇与关系记录见 [GLOSSARY.md](./GLOSSARY.md) 与 [CONTEXT.md](./CONTEXT.md)（Filter Mode / Fold / Repo Picker / Seen Set 等的边界与优先级链）。

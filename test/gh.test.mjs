@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { repoFromUrl, normalizeRepository, checkSummary } from '../lib/types/gh.js';
+import { repoFromUrl, normalizeRepository, normalizeStarredEdge, checkSummary } from '../lib/types/gh.js';
 
 test('repoFromUrl parses https / ssh urls and strips .git', () => {
   assert.equal(repoFromUrl('https://github.com/SHYXIN/dsh-tui-gh-panel.git'), 'SHYXIN/dsh-tui-gh-panel');
@@ -18,6 +18,19 @@ test('normalizeRepository accepts the object and string shapes gh shipped', () =
   assert.equal(normalizeRepository(null), '');
   assert.equal(normalizeRepository(undefined), '');
   assert.equal(normalizeRepository({ unrelated: true }), '');
+});
+
+test('normalizeStarredEdge accepts starredRepositories edges and bare nodes', () => {
+  assert.deepEqual(
+    normalizeStarredEdge({ starredAt: '2026-11-30T00:00:00Z', node: { nameWithOwner: 'o/r', visibility: 'PUBLIC', isPrivate: false } }),
+    { nameWithOwner: 'o/r', visibility: 'PUBLIC', starredAt: '2026-11-30T00:00:00Z' },
+  );
+  assert.equal(normalizeStarredEdge({ node: { nameWithOwner: 'o/r', isPrivate: true } }).visibility, 'PRIVATE');
+  assert.equal(normalizeStarredEdge({ node: { nameWithOwner: 'o/r' } }).starredAt, '');
+  assert.equal(normalizeStarredEdge({ nameWithOwner: 'o/r' }).nameWithOwner, 'o/r');
+  assert.equal(normalizeStarredEdge({ name: 'no-owner' }), null);
+  assert.equal(normalizeStarredEdge(null), null);
+  assert.equal(normalizeStarredEdge('junk'), null);
 });
 
 test('checkSummary collapses a mixed statusCheckRollup, keeping the failing name', () => {

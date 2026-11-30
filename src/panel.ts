@@ -1,12 +1,12 @@
 /**
  * GitHub panel — 四段窗口化：PR 收件箱 / Issues / Discussions / 仓库速览。
+ * 仓库速览段内含 Starred 子区（行首 ★，紧随自有仓库之后）。
  * 段标题常驻（空段标 (空)）；段窗口随选择移动；URL 锚定选择；变化标记。
- * 当前仓库 CI 信号并入 PR 收件箱行（statusCheckRollup → 行尾 glyph/失败名）。
  * 语义色板见 semantics.ts。渲染永不抛异常。
  */
 
 import type { FoldState, GhStore } from './store.js';
-import type { DiscussionItem, InboxItem, RepoListRow, Snapshot } from './gh.js';
+import type { DiscussionItem, InboxItem, RepoListRow, Snapshot, StarredRow } from './gh.js';
 import { SEM } from './semantics.js';
 
 export interface PanelDeps {
@@ -17,10 +17,11 @@ export interface PanelDeps {
 
 interface Row {
   url: string | null;
-  kind: 'pr' | 'issue' | 'disc' | 'repos';
+  kind: 'pr' | 'issue' | 'disc' | 'repos' | 'starred';
   item?: InboxItem;
   disc?: DiscussionItem;
   repoList?: RepoListRow;
+  starred?: StarredRow;
 }
 
 function tagGlyphOf(item: InboxItem): string {
@@ -53,6 +54,9 @@ function buildAllRows(snap: Snapshot, filterText: string): Row[] {
   for (const r of snap.repoList) {
     if (match(r.nameWithOwner)) rows.push({ url: `https://github.com/${r.nameWithOwner}`, kind: 'repos', repoList: r });
   }
+  for (const s of snap.starredList) {
+    if (match(s.nameWithOwner)) rows.push({ url: `https://github.com/${s.nameWithOwner}`, kind: 'starred', starred: s });
+  }
   return rows;
 }
 
@@ -62,7 +66,7 @@ function relativeDays(updatedAt: string): number {
 }
 
 function rowKey(row: Row): string {
-  const at = row.item?.updatedAt ?? row.disc?.updatedAt ?? row.repoList?.pushedAt ?? '';
+  const at = row.item?.updatedAt ?? row.disc?.updatedAt ?? row.repoList?.pushedAt ?? row.starred?.starredAt ?? '';
   return `${row.url ?? ''}|${at}`;
 }
 
@@ -109,6 +113,8 @@ export function createPanel(deps: PanelDeps) {
     const issueRows = rows.filter(r => r.kind === 'issue');
     const discRows = rows.filter(r => r.kind === 'disc');
     const reposRows = rows.filter(r => r.kind === 'repos');
+    const starRows = rows.filter(r => r.kind === 'starred');
+    const reposAll = [...reposRows, ...starRows];
     const filterNoMatch = ftext !== '' && prRows.length === 0 && issueRows.length === 0;
 
     const fold = snap.fold;
@@ -116,7 +122,7 @@ export function createPanel(deps: PanelDeps) {
       { key: 'pr', rows: prRows },
       { key: 'issue', rows: issueRows },
       { key: 'disc', rows: discRows },
-      { key: 'repos', rows: reposRows },
+      { key: 'repos', rows: reposAll },
     ];
     const visibleSections: Array<{ key: keyof FoldState; rows: Row[]; visOffset: number }> = [];
     let vacc = 0;
@@ -488,16 +494,16 @@ export function createPanel(deps: PanelDeps) {
     // 仓库速览
     {
       const folded = fold.repos;
-      const repoNew = newCountOf(reposRows);
-      const empty = reposRows.length === 0;
+      const repoNew = newCountOf(reposAll);
+      const empty = reposAll.length === 0;
       children.push(sectionHead('repos', folded, [
-        h(Text, { bold: true }, `${folded ? '▶' : '▼'} 仓库 ${reposRows.length}`),
+        h(Text, { bold: true }, `${folded ? '▶' : '▼'} 仓库 ${reposRows.length}${starRows.length > 0 ? ` ★${starRows.length}` : ''}`),
         ...(repoNew > 0 ? [h(Text, { key: 'new', color: SEM.isNew }, ` (+${repoNew})`)] : []),
-        ...(folded ? [] : [h(Text, { key: 'range', dimColor: true }, rangeHint(reposRows.length, reposWin.from, reposWin.from + showOf.repos, showOf.repos))]),
+        ...(folded ? [] : [h(Text, { key: 'range', dimColor: true }, rangeHint(reposAll.length, reposWin.from, reposWin.from + showOf.repos, showOf.repos))]),
         ...(empty ? [h(Text, { key: 'empty', dimColor: true }, ' （空）')] : []),
       ]));
       if (!folded) {
-        if (reposRows.length === 0) {
+        if (reposAll.length === 0) {
           children.push(line(
             [h(Text, { dimColor: true }, snap.loading ? '…' : '（空）')],
             'repos-empty', { width },
@@ -507,14 +513,17 @@ export function createPanel(deps: PanelDeps) {
         for (let i = 0; i < reposWin.rows.length; i++) {
           const row = reposWin.rows[i];
           const abs = base + reposWin.from + i;
-          const r = row.repoList!;
           const isSelected = focused && abs === selected;
           const rowColor = isSelected ? SEM.selected : undefined;
-          const days = relativeDays(r.pushedAt);
+          const isStar = row.kind === 'starred';
+          const name = isStar ? row.starred!.nameWithOwner : row.repoList!.nameWithOwner;
+          const vis = isStar ? row.starred!.visibility : row.repoList!.visibility;
+          const days = isStar ? relativeDays(row.starred!.starredAt) : relativeDays(row.repoList!.pushedAt);
           children.push(rowLine(abs, row, (rc?: string) =>
-            h(Box, { key: `rl-${abs}`, width: Math.max(8, width - 4), flexShrink: 1, overflow: 'hidden' }, [
-              h(Text, { key: 'name', color: rc }, r.nameWithOwner),
-              h(Text, { key: 'info', dimColor: true }, ` · ${r.visibility === 'Private' || r.visibility === 'PRIVATE' ? '私有' : r.visibility === 'PUBLIC' ? '公开' : r.visibility}${days >= 1 ? ` · +${days}d` : ''} ↗`),
+            h(Box, { key: `${isStar ? 'st' : 'rl'}-${abs}`, width: Math.max(8, width - 4), flexShrink: 1, overflow: 'hidden' }, [
+              ...(isStar ? [h(Text, { key: 'star', dimColor: rc ? undefined : true }, '★ ')] : []),
+              h(Text, { key: 'name', color: rc }, name),
+              h(Text, { key: 'info', dimColor: true }, ` · ${vis === 'Private' || vis === 'PRIVATE' ? '私有' : vis === 'PUBLIC' ? '公开' : vis}${days >= 1 ? ` · +${days}d` : ''} ↗`),
             ]),
           ));
         }

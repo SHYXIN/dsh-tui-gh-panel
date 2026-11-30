@@ -53,6 +53,7 @@ export interface Snapshot {
   inbox: InboxItem[];
   discussions: DiscussionItem[];
   repoList: RepoListRow[];
+  starredList: StarredRow[];
   login: string | null;
   fold: { pr: boolean; issue: boolean; disc: boolean; repos: boolean };
   lastUpdated: string | null;
@@ -370,6 +371,12 @@ export interface RepoListRow {
   pushedAt: string;
 }
 
+export interface StarredRow {
+  nameWithOwner: string;
+  visibility: string;
+  starredAt: string;
+}
+
 export async function fetchRepoList(limit = 500): Promise<RepoListRow[]> {
   const capped = Math.max(1, Math.min(500, limit));
   const j = await ghJson<Array<Record<string, unknown>>>([
@@ -383,6 +390,56 @@ export async function fetchRepoList(limit = 500): Promise<RepoListRow[]> {
     }))
     .filter(r => r.nameWithOwner !== '')
     .sort((a, b) => (a.pushedAt < b.pushedAt ? 1 : -1));
+}
+
+/**
+ * Normalize one edge of `viewer.starredRepositories`. GraphQL ships
+ * `{ starredAt, node: {…} }` edges; a bare node object is accepted too, and
+ * the visibility/isPrivate drift is normalized to the RepoListRow style.
+ */
+export function normalizeStarredEdge(edge: unknown): StarredRow | null {
+  if (!edge || typeof edge !== 'object' || Array.isArray(edge)) return null;
+  const e = edge as Record<string, unknown>;
+  const node = (e.node && typeof e.node === 'object' && !Array.isArray(e.node)
+    ? e.node
+    : e) as Record<string, unknown>;
+  const nameWithOwner = typeof node.nameWithOwner === 'string' && node.nameWithOwner !== ''
+    ? node.nameWithOwner
+    : normalizeRepository(node);
+  if (!nameWithOwner.includes('/')) return null;
+  const rawVis = String(node.visibility ?? '').toLowerCase();
+  const visibility = node.isPrivate === true || rawVis === 'private' ? 'PRIVATE' : 'PUBLIC';
+  return {
+    nameWithOwner,
+    visibility,
+    starredAt: typeof e.starredAt === 'string' ? e.starredAt : '',
+  };
+}
+
+/**
+ * Repos starred by the logged-in account, most recently starred first.
+ * GraphQL (the same route as Discussions) because the REST
+ * `user/starred` route answers 404 on some API deployments; `orderBy
+ * STARRED_AT DESC` sorts server-side.
+ */
+export async function fetchStarredList(limit = 100): Promise<StarredRow[]> {
+  const capped = Math.max(1, Math.min(100, Math.floor(limit) || 100));
+  const query = 'query($first: Int!) { viewer { starredRepositories(first: $first, orderBy: {field: STARRED_AT, direction: DESC}) { edges { starredAt node { nameWithOwner visibility isPrivate } } } } }';
+  const res = await ghJson<{
+    data?: { viewer?: { starredRepositories?: { edges?: unknown } } };
+    errors?: Array<{ message?: unknown }>;
+  }>(['api', 'graphql', '-f', `query=${query}`, '-F', `first=${capped}`]);
+  if (res.errors?.length) {
+    const first = res.errors[0];
+    throw new Error(typeof first?.message === 'string' ? first.message : 'GraphQL starred query failed');
+  }
+  const edges = (Array.isArray(res.data?.viewer?.starredRepositories?.edges)
+    ? res.data!.viewer!.starredRepositories!.edges
+    : []) as unknown[];
+  return edges
+    .map(normalizeStarredEdge)
+    .filter((r): r is StarredRow => r !== null)
+    .sort((a, b) => (a.starredAt < b.starredAt ? 1 : -1));
 }
 
 export type ErrorKind = 'ratelimit' | 'auth' | 'network' | 'other';
